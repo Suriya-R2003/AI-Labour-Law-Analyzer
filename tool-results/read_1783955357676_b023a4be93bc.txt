@@ -1,0 +1,1927 @@
+     1→'use client';
+     2→
+     3→import { useState, useCallback, useRef, useMemo } from 'react';
+     4→import { motion, AnimatePresence } from 'framer-motion';
+     5→import {
+     6→  Scale,
+     7→  FileText,
+     8→  Upload,
+     9→  AlertCircle,
+    10→  CheckCircle2,
+    11→  Shield,
+    12→  BookOpen,
+    13→  Zap,
+    14→  ArrowRight,
+    15→  FileBadge,
+    16→  Info,
+    17→  Loader2,
+    18→  ChevronDown,
+    19→  ChevronUp,
+    20→  FileSearch,
+    21→  Hash,
+    22→  Type,
+    23→  Eye,
+    24→  XCircle,
+    25→  Search,
+    26→  Download,
+    27→  Plus,
+    28→  Minus,
+    29→  RefreshCw,
+    30→  Filter,
+    31→  GitCompare,
+    32→  Brain,
+    33→  Clock,
+    34→  TrendingUp,
+    35→  AlertTriangle,
+    36→  ListChecks,
+    37→  Building2,
+    38→} from 'lucide-react';
+    39→import { Button } from '@/components/ui/button';
+    40→import { Card, CardContent } from '@/components/ui/card';
+    41→import { Badge } from '@/components/ui/badge';
+    42→import { Separator } from '@/components/ui/separator';
+    43→import { Input } from '@/components/ui/input';
+    44→import {
+    45→  Tooltip,
+    46→  TooltipContent,
+    47→  TooltipProvider,
+    48→  TooltipTrigger,
+    49→} from '@/components/ui/tooltip';
+    50→
+    51→// ─── API Endpoints ──────────────────────────────────────────────────────────────────
+    52→
+    53→const EXTRACT_API = '/api/extract';
+    54→const COMPARE_API = '/api/compare';
+    55→const ANALYZE_API = '/api/analyze';
+    56→
+    57→// ─── Types ────────────────────────────────────────────────────────────────────────
+    58→
+    59→interface UploadedFile {
+    60→  file: File;
+    61→  name: string;
+    62→  size: number;
+    63→  uploadedAt: Date;
+    64→}
+    65→
+    66→/** Matches the backend PDFExtractionResult model */
+    67→interface PDFExtractionResult {
+    68→  filename: string;
+    69→  pages: number;
+    70→  characters: number;
+    71→  text: string;
+    72→  success: boolean;
+    73→  error: string | null;
+    74→}
+    75→
+    76→/** Matches the backend DocumentUploadResponse model */
+    77→interface DocumentUploadResponse {
+    78→  filename: string;
+    79→  size: number;
+    80→  saved_path: string;
+    81→  extraction: PDFExtractionResult;
+    82→}
+    83→
+    84→/** Matches the backend UploadResponse model */
+    85→interface UploadResponse {
+    86→  success: boolean;
+    87→  message: string;
+    88→  old_document: DocumentUploadResponse | null;
+    89→  new_document: DocumentUploadResponse | null;
+    90→  error: string | null;
+    91→}
+    92→
+    93→/** Matches the backend ComparisonSummary model */
+    94→interface ComparisonSummary {
+    95→  added: number;
+    96→  removed: number;
+    97→  modified: number;
+    98→  unchanged: number;
+    99→}
+   100→
+   101→/** Matches the backend ChangeEntry model */
+   102→interface ChangeEntry {
+   103→  type: string; // "Added" | "Removed" | "Modified" | "Unchanged"
+   104→  section: string;
+   105→  old_text: string;
+   106→  new_text: string;
+   107→}
+   108→
+   109→/** Matches the backend CompareResponse model */
+   110→interface CompareResponse {
+   111→  success: boolean;
+   112→  summary: ComparisonSummary | null;
+   113→  changes: ChangeEntry[] | null;
+   114→  error: string | null;
+   115→}
+   116→
+   117→/** AI analysis for a single change */
+   118→interface AIChangeAnalysis {
+   119→  section: string;
+   120→  explanation: string;
+   121→  impact: string;
+   122→  risk: string; // "High" | "Medium" | "Low"
+   123→  urgency: string; // "Immediate" | "Within 30 days" | "Future"
+   124→  recommended_actions: string[];
+   125→}
+   126→
+   127→/** Matches the backend AnalyzeResponse model */
+   128→interface AnalyzeResponse {
+   129→  success: boolean;
+   130→  overall_summary: string | null;
+   131→  overall_risk: string | null;
+   132→  affected_departments: string[] | null;
+   133→  changes: AIChangeAnalysis[] | null;
+   134→  compliance_checklist: string[] | null;
+   135→  error: string | null;
+   136→}
+   137→
+   138→// ─── Loading Step Configuration ───────────────────────────────────────────────────
+   139→
+   140→const LOADING_STEPS = [
+   141→  { key: 'uploading', label: 'Uploading document...', icon: Upload },
+   142→  { key: 'validating', label: 'Validating PDF...', icon: FileSearch },
+   143→  { key: 'extracting', label: 'Extracting text...', icon: Type },
+   144→  { key: 'preparing', label: 'Preparing preview...', icon: Eye },
+   145→  { key: 'completed', label: 'Completed', icon: CheckCircle2 },
+   146→] as const;
+   147→
+   148→type LoadingStepKey = (typeof LOADING_STEPS)[number]['key'];
+   149→
+   150→/** AI analysis loading steps */
+   151→const AI_LOADING_STEPS = [
+   152→  { key: 'analyzing', label: 'Analyzing legal changes...', icon: Brain },
+   153→  { key: 'insights', label: 'Preparing compliance insights...', icon: Shield },
+   154→  { key: 'impact', label: 'Evaluating business impact...', icon: TrendingUp },
+   155→  { key: 'recommendations', label: 'Generating recommendations...', icon: ListChecks },
+   156→  { key: 'completed', label: 'Completed', icon: CheckCircle2 },
+   157→] as const;
+   158→
+   159→type AILoadingStepKey = (typeof AI_LOADING_STEPS)[number]['key'];
+   160→
+   161→/** Filter types for comparison results */
+   162→type ChangeFilter = 'all' | 'Added' | 'Removed' | 'Modified';
+   163→
+   164→// ─── Constants ────────────────────────────────────────────────────────────────────
+   165→
+   166→const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50 MB
+   167→const ACCEPTED_TYPE = 'application/pdf';
+   168→const PREVIEW_LENGTH = 1000;
+   169→
+   170→const PROJECT_INFO = {
+   171→  version: '4.0',
+   172→  description:
+   173→    'Automatically compare labour law documents, detect amendments, and generate compliance summaries using AI.',
+   174→  features: [
+   175→    { icon: FileText, label: 'PDF Extraction', desc: 'Read and extract text from law PDFs' },
+   176→    { icon: GitCompare, label: 'Smart Comparison', desc: 'Detect additions, removals, modifications' },
+   177→    { icon: Brain, label: 'AI Compliance', desc: 'GLM-powered compliance analysis' },
+   178→    { icon: Shield, label: 'Risk Assessment', desc: 'Classify changes by risk and urgency' },
+   179→  ],
+   180→  techStack: ['Next.js 16', 'TypeScript', 'FastAPI', 'pdfplumber', 'GLM AI'],
+   181→};
+   182→
+   183→/** Change type badge color config */
+   184→const CHANGE_TYPE_CONFIG: Record<string, { bg: string; text: string; icon: typeof Plus }> = {
+   185→  Added: {
+   186→    bg: 'bg-emerald-100 dark:bg-emerald-900/40',
+   187→    text: 'text-emerald-700 dark:text-emerald-300',
+   188→    icon: Plus,
+   189→  },
+   190→  Removed: {
+   191→    bg: 'bg-red-100 dark:bg-red-900/40',
+   192→    text: 'text-red-700 dark:text-red-300',
+   193→    icon: Minus,
+   194→  },
+   195→  Modified: {
+   196→    bg: 'bg-amber-100 dark:bg-amber-900/40',
+   197→    text: 'text-amber-700 dark:text-amber-300',
+   198→    icon: RefreshCw,
+   199→  },
+   200→  Unchanged: {
+   201→    bg: 'bg-gray-100 dark:bg-gray-800/40',
+   202→    text: 'text-gray-600 dark:text-gray-400',
+   203→    icon: CheckCircle2,
+   204→  },
+   205→};
+   206→
+   207→/** Risk level badge color config */
+   208→const RISK_CONFIG: Record<string, { bg: string; text: string; border: string; icon: typeof AlertTriangle }> = {
+   209→  High: {
+   210→    bg: 'bg-red-100 dark:bg-red-900/40',
+   211→    text: 'text-red-700 dark:text-red-300',
+   212→    border: 'border-red-200 dark:border-red-800',
+   213→    icon: AlertTriangle,
+   214→  },
+   215→  Medium: {
+   216→    bg: 'bg-amber-100 dark:bg-amber-900/40',
+   217→    text: 'text-amber-700 dark:text-amber-300',
+   218→    border: 'border-amber-200 dark:border-amber-800',
+   219→    icon: TrendingUp,
+   220→  },
+   221→  Low: {
+   222→    bg: 'bg-emerald-100 dark:bg-emerald-900/40',
+   223→    text: 'text-emerald-700 dark:text-emerald-300',
+   224→    border: 'border-emerald-200 dark:border-emerald-800',
+   225→    icon: CheckCircle2,
+   226→  },
+   227→};
+   228→
+   229→/** Urgency badge config */
+   230→const URGENCY_CONFIG: Record<string, { bg: string; text: string; icon: typeof Clock }> = {
+   231→  Immediate: {
+   232→    bg: 'bg-red-100 dark:bg-red-900/40',
+   233→    text: 'text-red-700 dark:text-red-300',
+   234→    icon: Clock,
+   235→  },
+   236→  'Within 30 days': {
+   237→    bg: 'bg-amber-100 dark:bg-amber-900/40',
+   238→    text: 'text-amber-700 dark:text-amber-300',
+   239→    icon: Clock,
+   240→  },
+   241→  Future: {
+   242→    bg: 'bg-gray-100 dark:bg-gray-800/40',
+   243→    text: 'text-gray-600 dark:text-gray-400',
+   244→    icon: Clock,
+   245→  },
+   246→};
+   247→
+   248→// ─── Helpers ───────────────────────────────────────────────────────────────────────
+   249→
+   250→function formatFileSize(bytes: number): string {
+   251→  if (bytes < 1024) return `${bytes} B`;
+   252→  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+   253→  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+   254→}
+   255→
+   256→/** Simulates advancing through loading steps with realistic timing */
+   257→function createLoadingSequence(
+   258→  onStepChange: (step: LoadingStepKey) => void
+   259→): { start: () => void; cancel: () => void } {
+   260→  let cancelled = false;
+   261→  const timers: ReturnType<typeof setTimeout>[] = [];
+   262→
+   263→  const start = () => {
+   264→    const stepDurations: [LoadingStepKey, number][] = [
+   265→      ['uploading', 800],
+   266→      ['validating', 600],
+   267→      ['extracting', 1200],
+   268→      ['preparing', 500],
+   269→      ['completed', 0],
+   270→    ];
+   271→
+   272→    let delay = 0;
+   273→    for (const [step, duration] of stepDurations) {
+   274→      delay += duration;
+   275→      const timer = setTimeout(() => {
+   276→        if (!cancelled) onStepChange(step);
+   277→      }, delay);
+   278→      timers.push(timer);
+   279→    }
+   280→  };
+   281→
+   282→  const cancel = () => {
+   283→    cancelled = true;
+   284→    timers.forEach(clearTimeout);
+   285→  };
+   286→
+   287→  return { start, cancel };
+   288→}
+   289→
+   290→/** Simulates advancing through AI analysis loading steps */
+   291→function createAILoadingSequence(
+   292→  onStepChange: (step: AILoadingStepKey) => void
+   293→): { start: () => void; cancel: () => void } {
+   294→  let cancelled = false;
+   295→  const timers: ReturnType<typeof setTimeout>[] = [];
+   296→
+   297→  const start = () => {
+   298→    const stepDurations: [AILoadingStepKey, number][] = [
+   299→      ['analyzing', 2000],
+   300→      ['insights', 3000],
+   301→      ['impact', 2000],
+   302→      ['recommendations', 2000],
+   303→      ['completed', 0],
+   304→    ];
+   305→
+   306→    let delay = 0;
+   307→    for (const [step, duration] of stepDurations) {
+   308→      delay += duration;
+   309→      const timer = setTimeout(() => {
+   310→        if (!cancelled) onStepChange(step);
+   311→      }, delay);
+   312→      timers.push(timer);
+   313→    }
+   314→  };
+   315→
+   316→  const cancel = () => {
+   317→    cancelled = true;
+   318→    timers.forEach(clearTimeout);
+   319→  };
+   320→
+   321→  return { start, cancel };
+   322→}
+   323→
+   324→// ─── Sub-Components ────────────────────────────────────────────────────────────────
+   325→
+   326→/** Single PDF upload drop-zone card */
+   327→function UploadZone({
+   328→  label,
+   329→  uploadedFile,
+   330→  onFileSelected,
+   331→  onClear,
+   332→  disabled,
+   333→}: {
+   334→  label: string;
+   335→  uploadedFile: UploadedFile | null;
+   336→  onFileSelected: (file: File) => void;
+   337→  onClear: () => void;
+   338→  disabled?: boolean;
+   339→}) {
+   340→  const inputRef = useRef<HTMLInputElement>(null);
+   341→  const [isDragOver, setIsDragOver] = useState(false);
+   342→
+   343→  const handleDrop = useCallback(
+   344→    (e: React.DragEvent<HTMLDivElement>) => {
+   345→      e.preventDefault();
+   346→      setIsDragOver(false);
+   347→      if (disabled) return;
+   348→      const file = e.dataTransfer.files[0];
+   349→      if (file) onFileSelected(file);
+   350→    },
+   351→    [onFileSelected, disabled]
+   352→  );
+   353→
+   354→  const handleDragOver = useCallback(
+   355→    (e: React.DragEvent<HTMLDivElement>) => {
+   356→      e.preventDefault();
+   357→      if (!disabled) setIsDragOver(true);
+   358→    },
+   359→    [disabled]
+   360→  );
+   361→
+   362→  const handleDragLeave = useCallback(() => {
+   363→    setIsDragOver(false);
+   364→  }, []);
+   365→
+   366→  const handleClick = () => {
+   367→    if (!disabled) inputRef.current?.click();
+   368→  };
+   369→
+   370→  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+   371→    const file = e.target.files?.[0];
+   372→    if (file) onFileSelected(file);
+   373→    e.target.value = '';
+   374→  };
+   375→
+   376→  return (
+   377→    <Card
+   378→      className={`relative cursor-pointer border-2 border-dashed transition-all duration-300 hover:shadow-lg ${
+   379→        disabled ? 'opacity-60 pointer-events-none' : ''
+   380→      } ${
+   381→        uploadedFile
+   382→          ? 'border-emerald-400 bg-emerald-50/50 dark:bg-emerald-950/20'
+   383→          : isDragOver
+   384→            ? 'border-teal-400 bg-teal-50/50 dark:bg-teal-950/20'
+   385→            : 'border-muted-foreground/25 hover:border-teal-400/60'
+   386→      }`}
+   387→      onClick={handleClick}
+   388→    >
+   389→      <input
+   390→        ref={inputRef}
+   391→        type="file"
+   392→        accept=".pdf"
+   393→        onChange={handleChange}
+   394→        className="hidden"
+   395→        aria-label={`Upload ${label}`}
+   396→        disabled={disabled}
+   397→      />
+   398→
+   399→      <CardContent className="flex flex-col items-center justify-center gap-3 p-8 min-h-[220px]">
+   400→        <AnimatePresence mode="wait">
+   401→          {uploadedFile ? (
+   402→            <motion.div
+   403→              key="uploaded"
+   404→              initial={{ scale: 0.8, opacity: 0 }}
+   405→              animate={{ scale: 1, opacity: 1 }}
+   406→              exit={{ scale: 0.8, opacity: 0 }}
+   407→              className="flex flex-col items-center gap-3 text-center"
+   408→            >
+   409→              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-900/40">
+   410→                <CheckCircle2 className="h-7 w-7 text-emerald-600 dark:text-emerald-400" />
+   411→              </div>
+   412→              <div>
+   413→                <p className="font-semibold text-emerald-700 dark:text-emerald-300">
+   414→                  File Uploaded
+   415→                </p>
+   416→                <p className="mt-1 text-sm text-muted-foreground max-w-[200px] truncate">
+   417→                  {uploadedFile.name}
+   418→                </p>
+   419→                <p className="text-xs text-muted-foreground">
+   420→                  {formatFileSize(uploadedFile.size)}
+   421→                </p>
+   422→              </div>
+   423→              <Button
+   424→                variant="ghost"
+   425→                size="sm"
+   426→                className="mt-1 text-destructive hover:text-destructive"
+   427→                disabled={disabled}
+   428→                onClick={(e) => {
+   429→                  e.stopPropagation();
+   430→                  if (!disabled) onClear();
+   431→                }}
+   432→              >
+   433→                Remove
+   434→              </Button>
+   435→            </motion.div>
+   436→          ) : (
+   437→            <motion.div
+   438→              key="empty"
+   439→              initial={{ scale: 0.95, opacity: 0 }}
+   440→              animate={{ scale: 1, opacity: 1 }}
+   441→              exit={{ scale: 0.95, opacity: 0 }}
+   442→              className="flex flex-col items-center gap-3 text-center"
+   443→            >
+   444→              <div
+   445→                className={`flex h-14 w-14 items-center justify-center rounded-full transition-colors ${
+   446→                  isDragOver
+   447→                    ? 'bg-teal-100 dark:bg-teal-900/40'
+   448→                    : 'bg-muted'
+   449→                }`}
+   450→              >
+   451→                <Upload
+   452→                  className={`h-7 w-7 transition-colors ${
+   453→                    isDragOver
+   454→                      ? 'text-teal-600 dark:text-teal-400'
+   455→                      : 'text-muted-foreground'
+   456→                  }`}
+   457→                />
+   458→              </div>
+   459→              <div>
+   460→                <p className="font-semibold">{label}</p>
+   461→                <p className="mt-1 text-sm text-muted-foreground">
+   462→                  Drag & drop or click to upload
+   463→                </p>
+   464→                <p className="text-xs text-muted-foreground">PDF files only (max 50 MB)</p>
+   465→              </div>
+   466→            </motion.div>
+   467→          )}
+   468→        </AnimatePresence>
+   469→      </CardContent>
+   470→    </Card>
+   471→  );
+   472→}
+   473→
+   474→/** Loading progress indicator with step-by-step status */
+   475→function LoadingIndicator({ currentStep }: { currentStep: LoadingStepKey }) {
+   476→  const currentIndex = LOADING_STEPS.findIndex((s) => s.key === currentStep);
+   477→
+   478→  return (
+   479→    <motion.div
+   480→      initial={{ opacity: 0, y: 10 }}
+   481→      animate={{ opacity: 1, y: 0 }}
+   482→      exit={{ opacity: 0, y: -10 }}
+   483→      className="rounded-xl border bg-card p-6 shadow-sm"
+   484→    >
+   485→      <div className="flex items-center gap-3 mb-5">
+   486→        <Loader2 className="h-5 w-5 animate-spin text-teal-600 dark:text-teal-400" />
+   487→        <h3 className="font-semibold text-lg">Processing Documents</h3>
+   488→      </div>
+   489→
+   490→      <div className="space-y-3">
+   491→        {LOADING_STEPS.map((step, index) => {
+   492→          const isCompleted = index < currentIndex;
+   493→          const isCurrent = index === currentIndex;
+   494→          const isPending = index > currentIndex;
+   495→          const isLastStep = step.key === 'completed';
+   496→          const StepIcon = step.icon;
+   497→
+   498→          return (
+   499→            <div
+   500→              key={step.key}
+   501→              className={`flex items-center gap-3 transition-all duration-300 ${
+   502→                isPending ? 'opacity-40' : 'opacity-100'
+   503→              }`}
+   504→            >
+   505→              {/* Step indicator circle */}
+   506→              <div
+   507→                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors ${
+   508→                  isCompleted
+   509→                    ? 'bg-emerald-100 dark:bg-emerald-900/40'
+   510→                    : isCurrent
+   511→                      ? 'bg-teal-100 dark:bg-teal-900/40'
+   512→                      : 'bg-muted'
+   513→                }`}
+   514→              >
+   515→                {isCompleted ? (
+   516→                  <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+   517→                ) : isCurrent && isLastStep ? (
+   518→                  <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+   519→                ) : isCurrent ? (
+   520→                  <Loader2 className="h-4 w-4 animate-spin text-teal-600 dark:text-teal-400" />
+   521→                ) : (
+   522→                  <StepIcon className="h-3.5 w-3.5 text-muted-foreground" />
+   523→                )}
+   524→              </div>
+   525→
+   526→              {/* Step label */}
+   527→              <span
+   528→                className={`text-sm ${
+   529→                  isCurrent
+   530→                    ? 'font-semibold text-foreground'
+   531→                    : isCompleted
+   532→                      ? 'text-emerald-600 dark:text-emerald-400'
+   533→                      : 'text-muted-foreground'
+   534→                }`}
+   535→              >
+   536→                {step.label}
+   537→              </span>
+   538→
+   539→              {/* Connecting line (except last) */}
+   540→              {index < LOADING_STEPS.length - 1 && (
+   541→                <div className="flex-1" />
+   542→              )}
+   543→            </div>
+   544→          );
+   545→        })}
+   546→      </div>
+   547→    </motion.div>
+   548→  );
+   549→}
+   550→
+   551→/** Expandable card showing extraction results for one document */
+   552→function ExtractionResultCard({
+   553→  title,
+   554→  doc,
+   555→  defaultOpen = true,
+   556→}: {
+   557→  title: string;
+   558→  doc: DocumentUploadResponse;
+   559→  defaultOpen?: boolean;
+   560→}) {
+   561→  const [isOpen, setIsOpen] = useState(defaultOpen);
+   562→  const extraction = doc.extraction;
+   563→  const isSuccessful = extraction.success;
+   564→  const previewText = extraction.text
+   565→    ? extraction.text.length > PREVIEW_LENGTH
+   566→      ? extraction.text.slice(0, PREVIEW_LENGTH) + '...'
+   567→      : extraction.text
+   568→    : '';
+   569→
+   570→  return (
+   571→    <Card className="border shadow-sm overflow-hidden">
+   572→      {/* Header — always visible, clickable to toggle */}
+   573→      <div
+   574→        className="flex items-center justify-between p-4 sm:p-6 cursor-pointer hover:bg-muted/30 transition-colors"
+   575→        onClick={() => setIsOpen(!isOpen)}
+   576→      >
+   577→        <div className="flex items-center gap-3">
+   578→          <div
+   579→            className={`flex h-10 w-10 items-center justify-center rounded-lg ${
+   580→              isSuccessful
+   581→                ? 'bg-emerald-100 dark:bg-emerald-900/40'
+   582→                : 'bg-destructive/10'
+   583→            }`}
+   584→          >
+   585→            {isSuccessful ? (
+   586→              <FileText className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+   587→            ) : (
+   588→              <XCircle className="h-5 w-5 text-destructive" />
+   589→            )}
+   590→          </div>
+   591→          <div>
+   592→            <h3 className="font-semibold">{title}</h3>
+   593→            <p className="text-sm text-muted-foreground truncate max-w-[250px] sm:max-w-md">
+   594→              {doc.filename}
+   595→            </p>
+   596→          </div>
+   597→        </div>
+   598→
+   599→        <div className="flex items-center gap-3">
+   600→          <Badge
+   601→            variant={isSuccessful ? 'default' : 'destructive'}
+   602→            className={
+   603→              isSuccessful
+   604→                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 hover:bg-emerald-100'
+   605→                : ''
+   606→            }
+   607→          >
+   608→            {isSuccessful ? 'Extracted' : 'Failed'}
+   609→          </Badge>
+   610→          {isOpen ? (
+   611→            <ChevronUp className="h-5 w-5 text-muted-foreground" />
+   612→          ) : (
+   613→            <ChevronDown className="h-5 w-5 text-muted-foreground" />
+   614→          )}
+   615→        </div>
+   616→      </div>
+   617→
+   618→      {/* Expandable content */}
+   619→      <AnimatePresence>
+   620→        {isOpen && (
+   621→          <motion.div
+   622→            initial={{ height: 0, opacity: 0 }}
+   623→            animate={{ height: 'auto', opacity: 1 }}
+   624→            exit={{ height: 0, opacity: 0 }}
+   625→            transition={{ duration: 0.3 }}
+   626→          >
+   627→            <div className="px-4 sm:px-6 pb-4 sm:pb-6">
+   628→              <Separator className="mb-4" />
+   629→
+   630→              {isSuccessful ? (
+   631→                <>
+   632→                  {/* Stats row */}
+   633→                  <div className="grid grid-cols-3 gap-4 mb-4">
+   634→                    <div className="flex flex-col items-center p-3 rounded-lg bg-muted/50">
+   635→                      <FileText className="h-4 w-4 text-teal-600 dark:text-teal-400 mb-1" />
+   636→                      <span className="text-2xl font-bold">{extraction.pages}</span>
+   637→                      <span className="text-xs text-muted-foreground">Pages</span>
+   638→                    </div>
+   639→                    <div className="flex flex-col items-center p-3 rounded-lg bg-muted/50">
+   640→                      <Hash className="h-4 w-4 text-teal-600 dark:text-teal-400 mb-1" />
+   641→                      <span className="text-2xl font-bold">
+   642→                        {extraction.characters.toLocaleString()}
+   643→                      </span>
+   644→                      <span className="text-xs text-muted-foreground">Characters</span>
+   645→                    </div>
+   646→                    <div className="flex flex-col items-center p-3 rounded-lg bg-muted/50">
+   647→                      <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 mb-1" />
+   648→                      <span className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+   649→                        OK
+   650→                      </span>
+   651→                      <span className="text-xs text-muted-foreground">Status</span>
+   652→                    </div>
+   653→                  </div>
+   654→
+   655→                  {/* Text preview */}
+   656→                  <div>
+   657→                    <div className="flex items-center gap-2 mb-2">
+   658→                      <Eye className="h-4 w-4 text-muted-foreground" />
+   659→                      <span className="text-sm font-medium text-muted-foreground">
+   660→                        Text Preview
+   661→                      </span>
+   662→                      <Badge variant="outline" className="text-xs">
+   663→                        First {PREVIEW_LENGTH.toLocaleString()} characters
+   664→                      </Badge>
+   665→                    </div>
+   666→                    <div className="rounded-lg border bg-muted/30 p-4 max-h-64 overflow-y-auto">
+   667→                      <pre className="text-sm whitespace-pre-wrap font-mono leading-relaxed text-foreground">
+   668→                        {previewText}
+   669→                      </pre>
+   670→                    </div>
+   671→                  </div>
+   672→                </>
+   673→              ) : (
+   674→                /* Error state */
+   675→                <div className="flex items-start gap-3 rounded-lg border border-destructive/50 bg-destructive/5 p-4">
+   676→                  <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
+   677→                  <div>
+   678→                    <p className="font-semibold text-destructive">Extraction Failed</p>
+   679→                    <p className="text-sm text-muted-foreground mt-1">
+   680→                      {extraction.error || 'An unknown error occurred during text extraction.'}
+   681→                    </p>
+   682→                  </div>
+   683→                </div>
+   684→              )}
+   685→            </div>
+   686→          </motion.div>
+   687→        )}
+   688→      </AnimatePresence>
+   689→    </Card>
+   690→  );
+   691→}
+   692→
+   693→/** Sidebar showing project information */
+   694→function Sidebar() {
+   695→  return (
+   696→    <aside className="hidden lg:flex flex-col w-72 border-r bg-muted/30 p-6 gap-6">
+   697→      {/* Brand */}
+   698→      <div className="flex items-center gap-3">
+   699→        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-teal-600 text-white">
+   700→          <Scale className="h-5 w-5" />
+   701→        </div>
+   702→        <div>
+   703→          <h2 className="font-bold text-sm leading-tight">Labour Law</h2>
+   704→          <p className="text-xs text-muted-foreground">Change Analyzer</p>
+   705→        </div>
+   706→      </div>
+   707→
+   708→      <Separator />
+   709→
+   710→      {/* Description */}
+   711→      <p className="text-sm text-muted-foreground leading-relaxed">
+   712→        {PROJECT_INFO.description}
+   713→      </p>
+   714→
+   715→      <Separator />
+   716→
+   717→      {/* Features */}
+   718→      <div className="flex flex-col gap-4">
+   719→        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+   720→          Key Features
+   721→        </h3>
+   722→        {PROJECT_INFO.features.map((feat) => (
+   723→          <div key={feat.label} className="flex items-start gap-3">
+   724→            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-teal-100 dark:bg-teal-900/30">
+   725→              <feat.icon className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+   726→            </div>
+   727→            <div>
+   728→              <p className="text-sm font-medium">{feat.label}</p>
+   729→              <p className="text-xs text-muted-foreground">{feat.desc}</p>
+   730→            </div>
+   731→          </div>
+   732→        ))}
+   733→      </div>
+   734→
+   735→      <Separator />
+   736→
+   737→      {/* Tech Stack */}
+   738→      <div className="flex flex-col gap-3">
+   739→        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+   740→          Tech Stack
+   741→        </h3>
+   742→        <div className="flex flex-wrap gap-2">
+   743→          {PROJECT_INFO.techStack.map((tech) => (
+   744→            <Badge key={tech} variant="secondary" className="text-xs">
+   745→              {tech}
+   746→            </Badge>
+   747→          ))}
+   748→        </div>
+   749→      </div>
+   750→
+   751→      {/* Spacer pushes version to bottom */}
+   752→      <div className="mt-auto">
+   753→        <Separator className="mb-4" />
+   754→        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+   755→          <FileBadge className="h-3.5 w-3.5" />
+   756→          <span>Version {PROJECT_INFO.version}</span>
+   757→        </div>
+   758→      </div>
+   759→    </aside>
+   760→  );
+   761→}
+   762→
+   763→// ─── Comparison Sub-Components ────────────────────────────────────────────────────
+   764→
+   765→/** Summary stat card for a single change type */
+   766→function SummaryStatCard({
+   767→  count,
+   768→  label,
+   769→  config,
+   770→}: {
+   771→  count: number;
+   772→  label: string;
+   773→  config: (typeof CHANGE_TYPE_CONFIG)[string];
+   774→}) {
+   775→  const Icon = config.icon;
+   776→  return (
+   777→    <div className={`flex flex-col items-center p-4 rounded-lg ${config.bg}`}>
+   778→      <Icon className={`h-5 w-5 ${config.text} mb-1`} />
+   779→      <span className={`text-2xl font-bold ${config.text}`}>{count}</span>
+   780→      <span className="text-xs text-muted-foreground">{label}</span>
+   781→    </div>
+   782→  );
+   783→}
+   784→
+   785→/** Single expandable change card showing old vs new text */
+   786→function ChangeCard({ change, defaultOpen = false }: { change: ChangeEntry; defaultOpen?: boolean }) {
+   787→  const [isOpen, setIsOpen] = useState(defaultOpen);
+   788→  const config = CHANGE_TYPE_CONFIG[change.type] || CHANGE_TYPE_CONFIG.Unchanged;
+   789→  const TypeIcon = config.icon;
+   790→
+   791→  return (
+   792→    <Card className="border shadow-sm overflow-hidden">
+   793→      {/* Header */}
+   794→      <div
+   795→        className="flex items-center justify-between p-4 cursor-pointer hover:bg-muted/30 transition-colors"
+   796→        onClick={() => setIsOpen(!isOpen)}
+   797→      >
+   798→        <div className="flex items-center gap-3 min-w-0">
+   799→          <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${config.bg}`}>
+   800→            <TypeIcon className={`h-4 w-4 ${config.text}`} />
+   801→          </div>
+   802→          <div className="min-w-0">
+   803→            <p className="font-medium truncate">{change.section}</p>
+   804→          </div>
+   805→        </div>
+   806→
+   807→        <div className="flex items-center gap-2 shrink-0 ml-2">
+   808→          <Badge className={`${config.bg} ${config.text} hover:${config.bg} border-0 text-xs font-semibold`}>
+   809→            {change.type}
+   810→          </Badge>
+   811→          {isOpen ? (
+   812→            <ChevronUp className="h-4 w-4 text-muted-foreground" />
+   813→          ) : (
+   814→            <ChevronDown className="h-4 w-4 text-muted-foreground" />
+   815→          )}
+   816→        </div>
+   817→      </div>
+   818→
+   819→      {/* Expandable content */}
+   820→      <AnimatePresence>
+   821→        {isOpen && (
+   822→          <motion.div
+   823→            initial={{ height: 0, opacity: 0 }}
+   824→            animate={{ height: 'auto', opacity: 1 }}
+   825→            exit={{ height: 0, opacity: 0 }}
+   826→            transition={{ duration: 0.25 }}
+   827→          >
+   828→            <div className="px-4 pb-4">
+   829→              <Separator className="mb-4" />
+   830→
+   831→              {/* Old text (not shown for Added) */}
+   832→              {change.type !== 'Added' && (
+   833→                <div className="mb-3">
+   834→                  <div className="flex items-center gap-2 mb-2">
+   835→                    <Badge className="bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300 border-0 text-xs">
+   836→                      Old Text
+   837→                    </Badge>
+   838→                  </div>
+   839→                  <div className="rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50/50 dark:bg-red-950/20 p-3 max-h-48 overflow-y-auto">
+   840→                    <pre className="text-sm whitespace-pre-wrap font-mono leading-relaxed text-foreground">
+   841→                      {change.old_text || '(empty)'}
+   842→                    </pre>
+   843→                  </div>
+   844→                </div>
+   845→              )}
+   846→
+   847→              {/* New text (not shown for Removed) */}
+   848→              {change.type !== 'Removed' && (
+   849→                <div>
+   850→                  <div className="flex items-center gap-2 mb-2">
+   851→                    <Badge className="bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 border-0 text-xs">
+   852→                      New Text
+   853→                    </Badge>
+   854→                  </div>
+   855→                  <div className="rounded-lg border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/50 dark:bg-emerald-950/20 p-3 max-h-48 overflow-y-auto">
+   856→                    <pre className="text-sm whitespace-pre-wrap font-mono leading-relaxed text-foreground">
+   857→                      {change.new_text || '(empty)'}
+   858→                    </pre>
+   859→                  </div>
+   860→                </div>
+   861→              )}
+   862→
+   863→              {/* Unchanged — just show the text */}
+   864→              {change.type === 'Unchanged' && change.old_text === change.new_text && (
+   865→                <div>
+   866→                  <div className="flex items-center gap-2 mb-2">
+   867→                    <Badge className="bg-gray-100 text-gray-600 dark:bg-gray-800/40 dark:text-gray-400 border-0 text-xs">
+   868→                      Text
+   869→                    </Badge>
+   870→                  </div>
+   871→                  <div className="rounded-lg border bg-muted/30 p-3 max-h-48 overflow-y-auto">
+   872→                    <pre className="text-sm whitespace-pre-wrap font-mono leading-relaxed text-foreground">
+   873→                      {change.new_text || '(empty)'}
+   874→                    </pre>
+   875→                  </div>
+   876→                </div>
+   877→              )}
+   878→            </div>
+   879→          </motion.div>
+   880→        )}
+   881→      </AnimatePresence>
+   882→    </Card>
+   883→  );
+   884→}
+   885→
+   886→// ─── Main Page ─────────────────────────────────────────────────────────────────────
+   887→
+   888→export default function Home() {
+   889→  const [oldFile, setOldFile] = useState<UploadedFile | null>(null);
+   890→  const [newFile, setNewFile] = useState<UploadedFile | null>(null);
+   891→  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+   892→
+   893→  // Loading & extraction results state
+   894→  const [isLoading, setIsLoading] = useState(false);
+   895→  const [loadingStep, setLoadingStep] = useState<LoadingStepKey>('uploading');
+   896→  const [uploadResult, setUploadResult] = useState<UploadResponse | null>(null);
+   897→
+   898→  // Comparison state
+   899→  const [isComparing, setIsComparing] = useState(false);
+   900→  const [compareResult, setCompareResult] = useState<CompareResponse | null>(null);
+   901→  const [compareError, setCompareError] = useState<string | null>(null);
+   902→
+   903→  // AI analysis state
+   904→  const [isAnalyzing, setIsAnalyzing] = useState(false);
+   905→  const [aiLoadingStep, setAILoadingStep] = useState<AILoadingStepKey>('analyzing');
+   906→  const [analyzeResult, setAnalyzeResult] = useState<AnalyzeResponse | null>(null);
+   907→  const [analyzeError, setAnalyzeError] = useState<string | null>(null);
+   908→
+   909→  // Search & filter state
+   910→  const [searchQuery, setSearchQuery] = useState('');
+   911→  const [activeFilter, setActiveFilter] = useState<ChangeFilter>('all');
+   912→
+   913→  const bothUploaded = !!(oldFile && newFile);
+   914→
+   915→  /** Validate and set an uploaded file */
+   916→  const handleFileUpload = useCallback(
+   917→    (slot: 'old' | 'new') => (file: File) => {
+   918→      setErrorMsg(null);
+   919→      // Clear previous results when files change
+   920→      setUploadResult(null);
+   921→      setCompareResult(null);
+   922→      setCompareError(null);
+   923→      setAnalyzeResult(null);
+   924→      setAnalyzeError(null);
+   925→
+   926→      // Validate type
+   927→      if (file.type !== ACCEPTED_TYPE && !file.name.toLowerCase().endsWith('.pdf')) {
+   928→        setErrorMsg('Only PDF files are accepted. Please upload a valid PDF document.');
+   929→        return;
+   930→      }
+   931→
+   932→      // Validate size
+   933→      if (file.size > MAX_FILE_SIZE) {
+   934→        setErrorMsg(`File size exceeds the 50 MB limit. Your file is ${formatFileSize(file.size)}.`);
+   935→        return;
+   936→      }
+   937→
+   938→      const uploaded: UploadedFile = {
+   939→        file,
+   940→        name: file.name,
+   941→        size: file.size,
+   942→        uploadedAt: new Date(),
+   943→      };
+   944→
+   945→      if (slot === 'old') setOldFile(uploaded);
+   946→      else setNewFile(uploaded);
+   947→    },
+   948→    []
+   949→  );
+   950→
+   951→  /** Run comparison after successful extraction */
+   952→  const handleCompare = useCallback(async (oldText: string, newText: string) => {
+   953→    setIsComparing(true);
+   954→    setCompareError(null);
+   955→
+   956→    try {
+   957→      const response = await fetch(COMPARE_API, {
+   958→        method: 'POST',
+   959→        headers: { 'Content-Type': 'application/json' },
+   960→        body: JSON.stringify({ old_text: oldText, new_text: newText }),
+   961→      });
+   962→
+   963→      const data: CompareResponse = await response.json();
+   964→
+   965→      if (!response.ok) {
+   966→        setCompareError(data.error || `Server error: ${response.status}`);
+   967→        return;
+   968→      }
+   969→
+   970→      if (data.success) {
+   971→        setCompareResult(data);
+   972→        // Auto-trigger AI analysis after comparison succeeds
+   973→        if (data.changes && data.changes.length > 0) {
+   974→          // Don't await — let it run in the background
+   975→          handleAIAnalysis(data);
+   976→        }
+   977→      } else {
+   978→        setCompareError(data.error || 'Comparison completed with errors.');
+   979→        if (data.summary || data.changes) {
+   980→          setCompareResult(data);
+   981→        }
+   982→      }
+   983→    } catch (err) {
+   984→      setCompareError(
+   985→        `Failed to compare documents. Error: ${err instanceof Error ? err.message : 'Unknown error'}`
+   986→      );
+   987→    } finally {
+   988→      setIsComparing(false);
+   989→    }
+   990→  }, []);
+   991→
+   992→  /** Run AI compliance analysis after comparison succeeds */
+   993→  const handleAIAnalysis = useCallback(async (comparisonData: CompareResponse) => {
+   994→    if (!comparisonData.changes || comparisonData.changes.length === 0) return;
+   995→
+   996→    setIsAnalyzing(true);
+   997→    setAnalyzeError(null);
+   998→    setAILoadingStep('analyzing');
+   999→
+  1000→    const aiLoader = createAILoadingSequence(setAILoadingStep);
+  1001→    aiLoader.start();
+  1002→
+  1003→    try {
+  1004→      const response = await fetch(ANALYZE_API, {
+  1005→        method: 'POST',
+  1006→        headers: { 'Content-Type': 'application/json' },
+  1007→        body: JSON.stringify({
+  1008→          summary: comparisonData.summary,
+  1009→          changes: comparisonData.changes,
+  1010→        }),
+  1011→      });
+  1012→
+  1013→      const data: AnalyzeResponse = await response.json();
+  1014→
+  1015→      if (!response.ok) {
+  1016→        setAnalyzeError(data.error || `AI analysis failed: ${response.status}`);
+  1017→        aiLoader.cancel();
+  1018→        setIsAnalyzing(false);
+  1019→        return;
+  1020→      }
+  1021→
+  1022→      if (data.success) {
+  1023→        // Wait for the loading animation to finish
+  1024→        await new Promise((resolve) => setTimeout(resolve, 1000));
+  1025→        setAnalyzeResult(data);
+  1026→      } else {
+  1027→        setAnalyzeError(data.error || 'AI analysis completed with errors.');
+  1028→        if (data.overall_summary || data.changes) {
+  1029→          setAnalyzeResult(data);
+  1030→        }
+  1031→      }
+  1032→    } catch (err) {
+  1033→      setAnalyzeError(
+  1034→        `AI analysis unavailable. ${err instanceof Error ? err.message : 'Unknown error'}. Document comparison is still available.`
+  1035→      );
+  1036→    } finally {
+  1037→      aiLoader.cancel();
+  1038→      setIsAnalyzing(false);
+  1039→    }
+  1040→  }, []);
+  1041→
+  1042→  /** Send both PDFs to the backend for extraction, then auto-compare */
+  1043→  const handleAnalyze = useCallback(async () => {
+  1044→    if (!oldFile || !newFile) return;
+  1045→
+  1046→    setErrorMsg(null);
+  1047→    setUploadResult(null);
+  1048→    setCompareResult(null);
+  1049→    setCompareError(null);
+  1050→    setAnalyzeResult(null);
+  1051→    setAnalyzeError(null);
+  1052→    setIsLoading(true);
+  1053→
+  1054→    // Start the loading step animation
+  1055→    const loader = createLoadingSequence(setLoadingStep);
+  1056→    loader.start();
+  1057→
+  1058→    try {
+  1059→      // Build multipart form data
+  1060→      const formData = new FormData();
+  1061→      formData.append('old_document', oldFile.file, oldFile.name);
+  1062→      formData.append('new_document', newFile.file, newFile.name);
+  1063→
+  1064→      // Call the Next.js API proxy which forwards to the FastAPI backend
+  1065→      const response = await fetch(EXTRACT_API, {
+  1066→        method: 'POST',
+  1067→        body: formData,
+  1068→      });
+  1069→
+  1070→      const data: UploadResponse = await response.json();
+  1071→
+  1072→      if (!response.ok) {
+  1073→        setErrorMsg(
+  1074→          data.error || `Server error: ${response.status} ${response.statusText}`
+  1075→        );
+  1076→        loader.cancel();
+  1077→        setLoadingStep('uploading');
+  1078→        setIsLoading(false);
+  1079→        return;
+  1080→      }
+  1081→
+  1082→      // Wait briefly for the loading animation to complete its final step
+  1083→      await new Promise((resolve) => setTimeout(resolve, 800));
+  1084→
+  1085→      // Set extraction result
+  1086→      if (data.success) {
+  1087→        setUploadResult(data);
+  1088→
+  1089→        // Auto-trigger comparison if both extractions succeeded
+  1090→        const oldText = data.old_document?.extraction?.text || '';
+  1091→        const newText = data.new_document?.extraction?.text || '';
+  1092→        if (oldText && newText) {
+  1093→          // Run comparison after extraction
+  1094→          setIsLoading(false);
+  1095→          loader.cancel();
+  1096→          await handleCompare(oldText, newText);
+  1097→          return;
+  1098→        }
+  1099→      } else {
+  1100→        setErrorMsg(data.error || 'Upload completed with errors.');
+  1101→        if (data.old_document || data.new_document) {
+  1102→          setUploadResult(data);
+  1103→        }
+  1104→      }
+  1105→    } catch (err) {
+  1106→      setErrorMsg(
+  1107→        `Failed to connect to the backend server. Please ensure the service is running. Error: ${err instanceof Error ? err.message : 'Unknown error'}`
+  1108→      );
+  1109→      loader.cancel();
+  1110→      setLoadingStep('uploading');
+  1111→    } finally {
+  1112→      loader.cancel();
+  1113→      setIsLoading(false);
+  1114→    }
+  1115→  }, [oldFile, newFile, handleCompare]);
+  1116→
+  1117→  /** Reset everything for a new analysis */
+  1118→  const handleReset = useCallback(() => {
+  1119→    setOldFile(null);
+  1120→    setNewFile(null);
+  1121→    setUploadResult(null);
+  1122→    setCompareResult(null);
+  1123→    setCompareError(null);
+  1124→    setAnalyzeResult(null);
+  1125→    setAnalyzeError(null);
+  1126→    setSearchQuery('');
+  1127→    setActiveFilter('all');
+  1128→    setErrorMsg(null);
+  1129→    setLoadingStep('uploading');
+  1130→  }, []);
+  1131→
+  1132→  /** Download comparison JSON */
+  1133→  const handleExportJSON = useCallback(() => {
+  1134→    if (!compareResult) return;
+  1135→
+  1136→    const exportData = {
+  1137→      summary: compareResult.summary,
+  1138→      changes: compareResult.changes,
+  1139→      exportedAt: new Date().toISOString(),
+  1140→      version: PROJECT_INFO.version,
+  1141→    };
+  1142→
+  1143→    const blob = new Blob([JSON.stringify(exportData, null, 2)], {
+  1144→      type: 'application/json',
+  1145→    });
+  1146→    const url = URL.createObjectURL(blob);
+  1147→    const a = document.createElement('a');
+  1148→    a.href = url;
+  1149→    a.download = `comparison-results-${Date.now()}.json`;
+  1150→    document.body.appendChild(a);
+  1151→    a.click();
+  1152→    document.body.removeChild(a);
+  1153→    URL.revokeObjectURL(url);
+  1154→  }, [compareResult]);
+  1155→
+  1156→  // Determine if we have results to show
+  1157→  const hasResults = uploadResult !== null;
+  1158→  const hasOldResult = uploadResult?.old_document !== null;
+  1159→  const hasNewResult = uploadResult?.new_document !== null;
+  1160→  const hasComparison = compareResult !== null;
+  1161→  const hasAIAnalysis = analyzeResult !== null;
+  1162→
+  1163→  // Filter and search the comparison changes
+  1164→  const filteredChanges = useMemo(() => {
+  1165→    if (!compareResult?.changes) return [];
+  1166→
+  1167→    let changes = compareResult.changes;
+  1168→
+  1169→    // Apply type filter
+  1170→    if (activeFilter !== 'all') {
+  1171→      changes = changes.filter((c) => c.type === activeFilter);
+  1172→    }
+  1173→
+  1174→    // Apply search query
+  1175→    if (searchQuery.trim()) {
+  1176→      const query = searchQuery.toLowerCase();
+  1177→      changes = changes.filter(
+  1178→        (c) =>
+  1179→          c.section.toLowerCase().includes(query) ||
+  1180→          c.old_text.toLowerCase().includes(query) ||
+  1181→          c.new_text.toLowerCase().includes(query)
+  1182→      );
+  1183→    }
+  1184→
+  1185→    return changes;
+  1186→  }, [compareResult, activeFilter, searchQuery]);
+  1187→
+  1188→  // Filter button options
+  1189→  const filterOptions: { key: ChangeFilter; label: string; count: number }[] = [
+  1190→    { key: 'all', label: 'All', count: compareResult?.changes?.length || 0 },
+  1191→    { key: 'Added', label: 'Added', count: compareResult?.summary?.added || 0 },
+  1192→    { key: 'Removed', label: 'Removed', count: compareResult?.summary?.removed || 0 },
+  1193→    { key: 'Modified', label: 'Modified', count: compareResult?.summary?.modified || 0 },
+  1194→  ];
+  1195→
+  1196→  return (
+  1197→    <div className="min-h-screen flex flex-col bg-background">
+  1198→      <div className="flex flex-1">
+  1199→        {/* Sidebar — desktop only */}
+  1200→        <Sidebar />
+  1201→
+  1202→        {/* Main content area */}
+  1203→        <main className="flex-1 flex flex-col">
+  1204→          {/* ── Hero Section ────────────────────────────────────────────── */}
+  1205→          <section className="relative overflow-hidden">
+  1206→            {/* Background gradient overlay */}
+  1207→            <div className="absolute inset-0 bg-gradient-to-br from-teal-600/10 via-transparent to-amber-500/10 pointer-events-none" />
+  1208→
+  1209→            {/* Hero illustration */}
+  1210→            <div className="relative w-full h-48 sm:h-56 md:h-64 overflow-hidden">
+  1211→              <img
+  1212→                src="/hero-illustration.png"
+  1213→                alt="AI Labour Law Change Analyzer illustration"
+  1214→                className="w-full h-full object-cover opacity-30"
+  1215→              />
+  1216→              <div className="absolute inset-0 bg-gradient-to-t from-background via-background/60 to-transparent" />
+  1217→            </div>
+  1218→
+  1219→            {/* Hero text overlaid */}
+  1220→            <div className="relative -mt-20 sm:-mt-28 px-6 sm:px-12 pb-8">
+  1221→              <motion.div
+  1222→                initial={{ opacity: 0, y: 20 }}
+  1223→                animate={{ opacity: 1, y: 0 }}
+  1224→                transition={{ duration: 0.6 }}
+  1225→                className="max-w-2xl"
+  1226→              >
+  1227→                <Badge variant="secondary" className="mb-4">
+  1228→                  <Zap className="mr-1 h-3 w-3" />
+  1229→                  AI-Powered Analysis
+  1230→                </Badge>
+  1231→                <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight text-foreground">
+  1232→                  AI Labour Law
+  1233→                  <br />
+  1234→                  <span className="text-teal-600 dark:text-teal-400">Change Analyzer</span>
+  1235→                </h1>
+  1236→                <p className="mt-4 text-base sm:text-lg text-muted-foreground leading-relaxed max-w-xl">
+  1237→                  Automatically compare labour law documents, detect amendments, and generate
+  1238→                  compliance summaries using AI.
+  1239→                </p>
+  1240→              </motion.div>
+  1241→            </div>
+  1242→          </section>
+  1243→
+  1244→          {/* ── Upload Section ──────────────────────────────────────────── */}
+  1245→          <section className="px-6 sm:px-12 py-8">
+  1246→            <motion.div
+  1247→              initial={{ opacity: 0, y: 20 }}
+  1248→              animate={{ opacity: 1, y: 0 }}
+  1249→              transition={{ duration: 0.6, delay: 0.2 }}
+  1250→            >
+  1251→              <div className="flex items-center gap-2 mb-6">
+  1252→                <BookOpen className="h-5 w-5 text-teal-600 dark:text-teal-400" />
+  1253→                <h2 className="text-xl font-semibold">Upload Documents</h2>
+  1254→              </div>
+  1255→
+  1256→              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+  1257→                <UploadZone
+  1258→                  label="Upload Old Labour Law"
+  1259→                  uploadedFile={oldFile}
+  1260→                  onFileSelected={handleFileUpload('old')}
+  1261→                  onClear={() => {
+  1262→                    setOldFile(null);
+  1263→                    setUploadResult(null);
+  1264→                    setCompareResult(null);
+  1265→                  }}
+  1266→                  disabled={isLoading || isComparing || isAnalyzing}
+  1267→                />
+  1268→                <UploadZone
+  1269→                  label="Upload New Labour Law"
+  1270→                  uploadedFile={newFile}
+  1271→                  onFileSelected={handleFileUpload('new')}
+  1272→                  onClear={() => {
+  1273→                    setNewFile(null);
+  1274→                    setUploadResult(null);
+  1275→                    setCompareResult(null);
+  1276→                  }}
+  1277→                  disabled={isLoading || isComparing || isAnalyzing}
+  1278→                />
+  1279→              </div>
+  1280→
+  1281→              {/* Error message */}
+  1282→              <AnimatePresence>
+  1283→                {errorMsg && (
+  1284→                  <motion.div
+  1285→                    initial={{ opacity: 0, height: 0 }}
+  1286→                    animate={{ opacity: 1, height: 'auto' }}
+  1287→                    exit={{ opacity: 0, height: 0 }}
+  1288→                    className="mt-4 flex items-center gap-2 rounded-lg border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+  1289→                  >
+  1290→                    <AlertCircle className="h-4 w-4 shrink-0" />
+  1291→                    {errorMsg}
+  1292→                  </motion.div>
+  1293→                )}
+  1294→              </AnimatePresence>
+  1295→
+  1296→              {/* Upload status hint */}
+  1297→              {!hasResults && !isLoading && (
+  1298→                <div className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
+  1299→                  <Info className="h-4 w-4" />
+  1300→                  <span>
+  1301→                    {bothUploaded
+  1302→                      ? 'Both documents uploaded — ready to analyze!'
+  1303→                      : 'Upload both the old and new labour law PDFs to enable analysis.'}
+  1304→                  </span>
+  1305→                </div>
+  1306→              )}
+  1307→            </motion.div>
+  1308→          </section>
+  1309→
+  1310→          {/* ── Analyze Button ──────────────────────────────────────────── */}
+  1311→          <section className="px-6 sm:px-12 py-6">
+  1312→            <motion.div
+  1313→              initial={{ opacity: 0, y: 20 }}
+  1314→              animate={{ opacity: 1, y: 0 }}
+  1315→              transition={{ duration: 0.6, delay: 0.4 }}
+  1316→              className="flex flex-col sm:flex-row items-center gap-4"
+  1317→            >
+  1318→              <TooltipProvider>
+  1319→                <Tooltip>
+  1320→                  <TooltipTrigger asChild>
+  1321→                    <div>
+  1322→                      <Button
+  1323→                        size="lg"
+  1324→                        disabled={!bothUploaded || isLoading || isComparing}
+  1325→                        onClick={handleAnalyze}
+  1326→                        className="gap-2 px-8 text-base font-semibold bg-teal-600 hover:bg-teal-700 text-white disabled:opacity-50"
+  1327→                      >
+  1328→                        {isLoading || isComparing ? (
+  1329→                          <>
+  1330→                            <Loader2 className="h-5 w-5 animate-spin" />
+  1331→                            {isLoading ? 'Extracting...' : 'Comparing...'}
+  1332→                          </>
+  1333→                        ) : (
+  1334→                          <>
+  1335→                            <Scale className="h-5 w-5" />
+  1336→                            Analyze Changes
+  1337→                            <ArrowRight className="h-4 w-4" />
+  1338→                          </>
+  1339→                        )}
+  1340→                      </Button>
+  1341→                    </div>
+  1342→                  </TooltipTrigger>
+  1343→                  <TooltipContent>
+  1344→                    {isLoading || isComparing
+  1345→                      ? 'Processing your documents...'
+  1346→                      : bothUploaded
+  1347→                        ? 'Click to extract and compare documents'
+  1348→                        : 'Upload both PDF documents to enable analysis'}
+  1349→                  </TooltipContent>
+  1350→                </Tooltip>
+  1351→              </TooltipProvider>
+  1352→
+  1353→              {(hasResults || hasComparison) && (
+  1354→                <Button
+  1355→                  variant="outline"
+  1356→                  size="lg"
+  1357→                  onClick={handleReset}
+  1358→                  className="gap-2"
+  1359→                >
+  1360→                  <Upload className="h-4 w-4" />
+  1361→                  New Analysis
+  1362→                </Button>
+  1363→              )}
+  1364→
+  1365→              {!bothUploaded && !isLoading && !hasResults && (
+  1366→                <p className="text-sm text-muted-foreground">
+  1367→                  Upload both documents to enable the Analyze button.
+  1368→                </p>
+  1369→              )}
+  1370→            </motion.div>
+  1371→          </section>
+  1372→
+  1373→          {/* ── Loading Indicator ───────────────────────────────────────── */}
+  1374→          <AnimatePresence>
+  1375→            {isLoading && (
+  1376→              <section className="px-6 sm:px-12 py-4">
+  1377→                <LoadingIndicator currentStep={loadingStep} />
+  1378→              </section>
+  1379→            )}
+  1380→          </AnimatePresence>
+  1381→
+  1382→          {/* ── Comparison Loading Indicator ─────────────────────────────── */}
+  1383→          <AnimatePresence>
+  1384→            {isComparing && (
+  1385→              <motion.section
+  1386→                initial={{ opacity: 0, y: 10 }}
+  1387→                animate={{ opacity: 1, y: 0 }}
+  1388→                exit={{ opacity: 0, y: -10 }}
+  1389→                className="px-6 sm:px-12 py-4"
+  1390→              >
+  1391→                <div className="rounded-xl border bg-card p-6 shadow-sm">
+  1392→                  <div className="flex items-center gap-3">
+  1393→                    <Loader2 className="h-5 w-5 animate-spin text-teal-600 dark:text-teal-400" />
+  1394→                    <div>
+  1395→                      <h3 className="font-semibold">Comparing Documents</h3>
+  1396→                      <p className="text-sm text-muted-foreground">
+  1397→                        Detecting additions, removals, and modifications between documents...
+  1398→                      </p>
+  1399→                    </div>
+  1400→                  </div>
+  1401→                </div>
+  1402→              </motion.section>
+  1403→            )}
+  1404→          </AnimatePresence>
+  1405→
+  1406→          {/* ── Extraction Results ──────────────────────────────────────── */}
+  1407→          <AnimatePresence>
+  1408→            {hasResults && !isLoading && (
+  1409→              <motion.section
+  1410→                initial={{ opacity: 0, y: 20 }}
+  1411→                animate={{ opacity: 1, y: 0 }}
+  1412→                exit={{ opacity: 0, y: -10 }}
+  1413→                transition={{ duration: 0.5 }}
+  1414→                className="px-6 sm:px-12 py-4"
+  1415→              >
+  1416→                <div className="flex items-center gap-2 mb-6">
+  1417→                  <FileSearch className="h-5 w-5 text-teal-600 dark:text-teal-400" />
+  1418→                  <h2 className="text-xl font-semibold">Extraction Results</h2>
+  1419→                </div>
+  1420→
+  1421→                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+  1422→                  {/* Old document results */}
+  1423→                  {hasOldResult && uploadResult.old_document && (
+  1424→                    <ExtractionResultCard
+  1425→                      title="Old Labour Law"
+  1426→                      doc={uploadResult.old_document}
+  1427→                      defaultOpen={!hasComparison}
+  1428→                    />
+  1429→                  )}
+  1430→
+  1431→                  {/* New document results */}
+  1432→                  {hasNewResult && uploadResult.new_document && (
+  1433→                    <ExtractionResultCard
+  1434→                      title="New Labour Law"
+  1435→                      doc={uploadResult.new_document}
+  1436→                      defaultOpen={!hasComparison}
+  1437→                    />
+  1438→                  )}
+  1439→                </div>
+  1440→
+  1441→                {/* Extraction success message */}
+  1442→                {uploadResult.success && !hasComparison && !isComparing && (
+  1443→                  <motion.div
+  1444→                    initial={{ opacity: 0 }}
+  1445→                    animate={{ opacity: 1 }}
+  1446→                    transition={{ delay: 0.3 }}
+  1447→                    className="mt-6 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/30 px-4 py-3"
+  1448→                  >
+  1449→                    <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+  1450→                    <div>
+  1451→                      <p className="font-semibold text-emerald-700 dark:text-emerald-300">
+  1452→                        Text Extraction Complete
+  1453→                      </p>
+  1454→                      <p className="text-sm text-emerald-600 dark:text-emerald-400">
+  1455→                        Both documents have been successfully processed. Comparison and AI analysis are running...
+  1456→                      </p>
+  1457→                    </div>
+  1458→                  </motion.div>
+  1459→                )}
+  1460→              </motion.section>
+  1461→            )}
+  1462→          </AnimatePresence>
+  1463→
+  1464→          {/* ── Comparison Error ─────────────────────────────────────────── */}
+  1465→          <AnimatePresence>
+  1466→            {compareError && !isComparing && (
+  1467→              <motion.section
+  1468→                initial={{ opacity: 0, y: 10 }}
+  1469→                animate={{ opacity: 1, y: 0 }}
+  1470→                exit={{ opacity: 0, y: -10 }}
+  1471→                className="px-6 sm:px-12 py-4"
+  1472→              >
+  1473→                <div className="flex items-start gap-3 rounded-lg border border-destructive/50 bg-destructive/5 p-4">
+  1474→                  <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
+  1475→                  <div>
+  1476→                    <p className="font-semibold text-destructive">Comparison Failed</p>
+  1477→                    <p className="text-sm text-muted-foreground mt-1">{compareError}</p>
+  1478→                  </div>
+  1479→                </div>
+  1480→              </motion.section>
+  1481→            )}
+  1482→          </AnimatePresence>
+  1483→
+  1484→          {/* ── Comparison Results ───────────────────────────────────────── */}
+  1485→          <AnimatePresence>
+  1486→            {hasComparison && !isComparing && compareResult?.summary && (
+  1487→              <motion.section
+  1488→                initial={{ opacity: 0, y: 20 }}
+  1489→                animate={{ opacity: 1, y: 0 }}
+  1490→                exit={{ opacity: 0, y: -10 }}
+  1491→                transition={{ duration: 0.5 }}
+  1492→                className="px-6 sm:px-12 py-6"
+  1493→              >
+  1494→                {/* Section header */}
+  1495→                <div className="flex items-center justify-between mb-6">
+  1496→                  <div className="flex items-center gap-2">
+  1497→                    <GitCompare className="h-5 w-5 text-teal-600 dark:text-teal-400" />
+  1498→                    <h2 className="text-xl font-semibold">Comparison Results</h2>
+  1499→                  </div>
+  1500→                  <Button
+  1501→                    variant="outline"
+  1502→                    size="sm"
+  1503→                    onClick={handleExportJSON}
+  1504→                    className="gap-2"
+  1505→                  >
+  1506→                    <Download className="h-4 w-4" />
+  1507→                    Export JSON
+  1508→                  </Button>
+  1509→                </div>
+  1510→
+  1511→                {/* Summary stats */}
+  1512→                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
+  1513→                  <SummaryStatCard
+  1514→                    count={compareResult.summary.added}
+  1515→                    label="Added Sections"
+  1516→                    config={CHANGE_TYPE_CONFIG.Added}
+  1517→                  />
+  1518→                  <SummaryStatCard
+  1519→                    count={compareResult.summary.removed}
+  1520→                    label="Removed Sections"
+  1521→                    config={CHANGE_TYPE_CONFIG.Removed}
+  1522→                  />
+  1523→                  <SummaryStatCard
+  1524→                    count={compareResult.summary.modified}
+  1525→                    label="Modified Sections"
+  1526→                    config={CHANGE_TYPE_CONFIG.Modified}
+  1527→                  />
+  1528→                  <SummaryStatCard
+  1529→                    count={compareResult.summary.unchanged}
+  1530→                    label="Unchanged Sections"
+  1531→                    config={CHANGE_TYPE_CONFIG.Unchanged}
+  1532→                  />
+  1533→                </div>
+  1534→
+  1535→                {/* Search & Filter bar */}
+  1536→                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 mb-6">
+  1537→                  {/* Search input */}
+  1538→                  <div className="relative flex-1">
+  1539→                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+  1540→                    <Input
+  1541→                      type="text"
+  1542→                      placeholder="Search sections... (e.g. Minimum Wage, Overtime, Leave, PF, ESI)"
+  1543→                      value={searchQuery}
+  1544→                      onChange={(e) => setSearchQuery(e.target.value)}
+  1545→                      className="pl-9 pr-4"
+  1546→                    />
+  1547→                    {searchQuery && (
+  1548→                      <button
+  1549→                        onClick={() => setSearchQuery('')}
+  1550→                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+  1551→                      >
+  1552→                        <XCircle className="h-4 w-4" />
+  1553→                      </button>
+  1554→                    )}
+  1555→                  </div>
+  1556→
+  1557→                  {/* Filter buttons */}
+  1558→                  <div className="flex items-center gap-1.5">
+  1559→                    <Filter className="h-4 w-4 text-muted-foreground shrink-0" />
+  1560→                    {filterOptions.map((opt) => (
+  1561→                      <Button
+  1562→                        key={opt.key}
+  1563→                        variant={activeFilter === opt.key ? 'default' : 'outline'}
+  1564→                        size="sm"
+  1565→                        onClick={() => setActiveFilter(opt.key)}
+  1566→                        className={`gap-1 text-xs ${
+  1567→                          activeFilter === opt.key
+  1568→                            ? 'bg-teal-600 hover:bg-teal-700 text-white'
+  1569→                            : ''
+  1570→                        }`}
+  1571→                      >
+  1572→                        {opt.label}
+  1573→                        <Badge
+  1574→                          variant="secondary"
+  1575→                          className="ml-1 h-5 min-w-[20px] flex items-center justify-center text-[10px] px-1"
+  1576→                        >
+  1577→                          {opt.count}
+  1578→                        </Badge>
+  1579→                      </Button>
+  1580→                    ))}
+  1581→                  </div>
+  1582→                </div>
+  1583→
+  1584→                {/* Changes list */}
+  1585→                {filteredChanges.length > 0 ? (
+  1586→                  <div className="space-y-3 max-h-[800px] overflow-y-auto pr-1">
+  1587→                    {filteredChanges.map((change, index) => (
+  1588→                      <motion.div
+  1589→                        key={`${change.section}-${change.type}-${index}`}
+  1590→                        initial={{ opacity: 0, y: 10 }}
+  1591→                        animate={{ opacity: 1, y: 0 }}
+  1592→                        transition={{ duration: 0.2, delay: Math.min(index * 0.03, 0.5) }}
+  1593→                      >
+  1594→                        <ChangeCard
+  1595→                          change={change}
+  1596→                          defaultOpen={change.type === 'Modified' || change.type === 'Added' || change.type === 'Removed'}
+  1597→                        />
+  1598→                      </motion.div>
+  1599→                    ))}
+  1600→                  </div>
+  1601→                ) : (
+  1602→                  <div className="text-center py-12">
+  1603→                    <FileSearch className="h-12 w-12 text-muted-foreground/30 mx-auto mb-4" />
+  1604→                    <p className="text-lg font-medium text-muted-foreground">No changes found</p>
+  1605→                    <p className="text-sm text-muted-foreground mt-1">
+  1606→                      {searchQuery
+  1607→                        ? 'Try a different search term or adjust the filters.'
+  1608→                        : 'The documents appear to be identical, or no changes match the current filter.'}
+  1609→                    </p>
+  1610→                  </div>
+  1611→                )}
+  1612→              </motion.section>
+  1613→            )}
+  1614→          </AnimatePresence>
+  1615→
+  1616→          {/* ── AI Analysis Loading ────────────────────────────────────── */}
+  1617→          <AnimatePresence>
+  1618→            {isAnalyzing && (
+  1619→              <motion.section
+  1620→                initial={{ opacity: 0, y: 10 }}
+  1621→                animate={{ opacity: 1, y: 0 }}
+  1622→                exit={{ opacity: 0, y: -10 }}
+  1623→                className="px-6 sm:px-12 py-6"
+  1624→              >
+  1625→                <div className="rounded-xl border bg-card p-6 shadow-sm">
+  1626→                  <div className="flex items-center gap-3 mb-5">
+  1627→                    <Brain className="h-5 w-5 text-teal-600 dark:text-teal-400" />
+  1628→                    <h3 className="font-semibold text-lg">AI Compliance Analysis</h3>
+  1629→                  </div>
+  1630→                  <div className="space-y-3">
+  1631→                    {AI_LOADING_STEPS.map((step, index) => {
+  1632→                      const currentIndex = AI_LOADING_STEPS.findIndex((s) => s.key === aiLoadingStep);
+  1633→                      const isCompleted = index < currentIndex;
+  1634→                      const isCurrent = index === currentIndex;
+  1635→                      const isPending = index > currentIndex;
+  1636→                      const isLastStep = step.key === 'completed';
+  1637→                      const StepIcon = step.icon;
+  1638→
+  1639→                      return (
+  1640→                        <div
+  1641→                          key={step.key}
+  1642→                          className={`flex items-center gap-3 transition-all duration-300 ${
+  1643→                            isPending ? 'opacity-40' : 'opacity-100'
+  1644→                          }`}
+  1645→                        >
+  1646→                          <div
+  1647→                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors ${
+  1648→                              isCompleted
+  1649→                                ? 'bg-emerald-100 dark:bg-emerald-900/40'
+  1650→                                : isCurrent
+  1651→                                  ? 'bg-teal-100 dark:bg-teal-900/40'
+  1652→                                  : 'bg-muted'
+  1653→                            }`}
+  1654→                          >
+  1655→                            {isCompleted ? (
+  1656→                              <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+  1657→                            ) : isCurrent && isLastStep ? (
+  1658→                              <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+  1659→                            ) : isCurrent ? (
+  1660→                              <Loader2 className="h-4 w-4 animate-spin text-teal-600 dark:text-teal-400" />
+  1661→                            ) : (
+  1662→                              <StepIcon className="h-3.5 w-3.5 text-muted-foreground" />
+  1663→                            )}
+  1664→                          </div>
+  1665→                          <span
+  1666→                            className={`text-sm ${
+  1667→                              isCurrent
+  1668→                                ? 'font-semibold text-foreground'
+  1669→                                : isCompleted
+  1670→                                  ? 'text-emerald-600 dark:text-emerald-400'
+  1671→                                  : 'text-muted-foreground'
+  1672→                            }`}
+  1673→                          >
+  1674→                            {step.label}
+  1675→                          </span>
+  1676→                        </div>
+  1677→                      );
+  1678→                    })}
+  1679→                  </div>
+  1680→                </div>
+  1681→              </motion.section>
+  1682→            )}
+  1683→          </AnimatePresence>
+  1684→
+  1685→          {/* ── AI Analysis Error ─────────────────────────────────────── */}
+  1686→          <AnimatePresence>
+  1687→            {analyzeError && !isAnalyzing && (
+  1688→              <motion.section
+  1689→                initial={{ opacity: 0, y: 10 }}
+  1690→                animate={{ opacity: 1, y: 0 }}
+  1691→                exit={{ opacity: 0, y: -10 }}
+  1692→                className="px-6 sm:px-12 py-4"
+  1693→              >
+  1694→                <div className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30 p-4">
+  1695→                  <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+  1696→                  <div>
+  1697→                    <p className="font-semibold text-amber-700 dark:text-amber-300">AI Analysis Unavailable</p>
+  1698→                    <p className="text-sm text-amber-600 dark:text-amber-400 mt-1">{analyzeError}</p>
+  1699→                  </div>
+  1700→                </div>
+  1701→              </motion.section>
+  1702→            )}
+  1703→          </AnimatePresence>
+  1704→
+  1705→          {/* ── AI Compliance Analysis Results ────────────────────────── */}
+  1706→          <AnimatePresence>
+  1707→            {hasAIAnalysis && !isAnalyzing && analyzeResult?.success && (
+  1708→              <motion.section
+  1709→                initial={{ opacity: 0, y: 20 }}
+  1710→                animate={{ opacity: 1, y: 0 }}
+  1711→                exit={{ opacity: 0, y: -10 }}
+  1712→                transition={{ duration: 0.5 }}
+  1713→                className="px-6 sm:px-12 py-6"
+  1714→              >
+  1715→                {/* Section header */}
+  1716→                <div className="flex items-center gap-2 mb-6">
+  1717→                  <Brain className="h-5 w-5 text-teal-600 dark:text-teal-400" />
+  1718→                  <h2 className="text-xl font-semibold">AI Compliance Analysis</h2>
+  1719→                </div>
+  1720→
+  1721→                {/* Executive Summary Card */}
+  1722→                <Card className="border shadow-sm mb-6">
+  1723→                  <CardContent className="p-6">
+  1724→                    <div className="flex items-start gap-4">
+  1725→                      <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${
+  1726→                        RISK_CONFIG[analyzeResult.overall_risk || 'Medium']?.bg || RISK_CONFIG.Medium.bg
+  1727→                      }`}>
+  1728→                        {(() => {
+  1729→                          const RiskIcon = RISK_CONFIG[analyzeResult.overall_risk || 'Medium']?.icon || AlertTriangle;
+  1730→                          return <RiskIcon className={`h-6 w-6 ${RISK_CONFIG[analyzeResult.overall_risk || 'Medium']?.text || ''}`} />;
+  1731→                        })()}
+  1732→                      </div>
+  1733→                      <div className="flex-1">
+  1734→                        <div className="flex items-center gap-3 mb-2">
+  1735→                          <h3 className="text-lg font-semibold">Executive Summary</h3>
+  1736→                          <Badge className={`${RISK_CONFIG[analyzeResult.overall_risk || 'Medium']?.bg || ''} ${RISK_CONFIG[analyzeResult.overall_risk || 'Medium']?.text || ''} border-0 font-semibold`}>
+  1737→                            {analyzeResult.overall_risk || 'Medium'} Risk
+  1738→                          </Badge>
+  1739→                        </div>
+  1740→                        <p className="text-sm text-muted-foreground leading-relaxed">
+  1741→                          {analyzeResult.overall_summary}
+  1742→                        </p>
+  1743→                      </div>
+  1744→                    </div>
+  1745→                  </CardContent>
+  1746→                </Card>
+  1747→
+  1748→                {/* Affected Departments & Risk Overview */}
+  1749→                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+  1750→                  {/* Affected Departments */}
+  1751→                  <Card className="border shadow-sm">
+  1752→                    <CardContent className="p-6">
+  1753→                      <div className="flex items-center gap-2 mb-4">
+  1754→                        <Building2 className="h-5 w-5 text-teal-600 dark:text-teal-400" />
+  1755→                        <h3 className="font-semibold">Affected Departments</h3>
+  1756→                      </div>
+  1757→                      <div className="flex flex-wrap gap-2">
+  1758→                        {(analyzeResult.affected_departments || []).map((dept) => (
+  1759→                          <Badge key={dept} variant="secondary" className="text-sm px-3 py-1">
+  1760→                            {dept}
+  1761→                          </Badge>
+  1762→                        ))}
+  1763→                        {(!analyzeResult.affected_departments || analyzeResult.affected_departments.length === 0) && (
+  1764→                          <p className="text-sm text-muted-foreground">No specific departments identified.</p>
+  1765→                        )}
+  1766→                      </div>
+  1767→                    </CardContent>
+  1768→                  </Card>
+  1769→
+  1770→                  {/* Compliance Checklist */}
+  1771→                  <Card className="border shadow-sm">
+  1772→                    <CardContent className="p-6">
+  1773→                      <div className="flex items-center gap-2 mb-4">
+  1774→                        <ListChecks className="h-5 w-5 text-teal-600 dark:text-teal-400" />
+  1775→                        <h3 className="font-semibold">Compliance Checklist</h3>
+  1776→                      </div>
+  1777→                      <ul className="space-y-2 max-h-64 overflow-y-auto">
+  1778→                        {(analyzeResult.compliance_checklist || []).map((item, index) => (
+  1779→                          <li key={index} className="flex items-start gap-2 text-sm">
+  1780→                            <span className="text-muted-foreground shrink-0">{item.startsWith('☐') ? '' : '☐'}</span>
+  1781→                            <span>{item.startsWith('☐') ? item.slice(1).trim() : item}</span>
+  1782→                          </li>
+  1783→                        ))}
+  1784→                        {(!analyzeResult.compliance_checklist || analyzeResult.compliance_checklist.length === 0) && (
+  1785→                          <li className="text-sm text-muted-foreground">No checklist items generated.</li>
+  1786→                        )}
+  1787→                      </ul>
+  1788→                    </CardContent>
+  1789→                  </Card>
+  1790→                </div>
+  1791→
+  1792→                {/* AI Analysis Cards for Each Change */}
+  1793→                <div className="space-y-4">
+  1794→                  <h3 className="font-semibold text-base">Change-by-Change Analysis</h3>
+  1795→                  {(analyzeResult.changes || []).map((analysis, index) => {
+  1796→                    const riskConf = RISK_CONFIG[analysis.risk] || RISK_CONFIG.Medium;
+  1797→                    const urgencyConf = URGENCY_CONFIG[analysis.urgency] || URGENCY_CONFIG['Within 30 days'];
+  1798→                    const RiskIcon = riskConf.icon;
+  1799→                    const UrgencyIcon = urgencyConf.icon;
+  1800→
+  1801→                    return (
+  1802→                      <motion.div
+  1803→                        key={`${analysis.section}-${index}`}
+  1804→                        initial={{ opacity: 0, y: 10 }}
+  1805→                        animate={{ opacity: 1, y: 0 }}
+  1806→                        transition={{ duration: 0.2, delay: Math.min(index * 0.05, 0.5) }}
+  1807→                      >
+  1808→                        <Card className={`border shadow-sm overflow-hidden ${riskConf.border}`}>
+  1809→                          <CardContent className="p-5">
+  1810→                            {/* Section name + badges */}
+  1811→                            <div className="flex items-center justify-between mb-4">
+  1812→                              <h4 className="font-semibold text-base">{analysis.section}</h4>
+  1813→                              <div className="flex items-center gap-2">
+  1814→                                <Badge className={`${urgencyConf.bg} ${urgencyConf.text} border-0 text-xs font-semibold gap-1`}>
+  1815→                                  <UrgencyIcon className="h-3 w-3" />
+  1816→                                  {analysis.urgency}
+  1817→                                </Badge>
+  1818→                                <Badge className={`${riskConf.bg} ${riskConf.text} border-0 text-xs font-semibold gap-1`}>
+  1819→                                  <RiskIcon className="h-3 w-3" />
+  1820→                                  {analysis.risk}
+  1821→                                </Badge>
+  1822→                              </div>
+  1823→                            </div>
+  1824→
+  1825→                            {/* Explanation */}
+  1826→                            <div className="mb-3">
+  1827→                              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">Explanation</p>
+  1828→                              <p className="text-sm leading-relaxed">{analysis.explanation}</p>
+  1829→                            </div>
+  1830→
+  1831→                            {/* Business Impact */}
+  1832→                            <div className="mb-3">
+  1833→                              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">Business Impact</p>
+  1834→                              <p className="text-sm leading-relaxed">{analysis.impact}</p>
+  1835→                            </div>
+  1836→
+  1837→                            {/* Recommended Actions */}
+  1838→                            {analysis.recommended_actions.length > 0 && (
+  1839→                              <div>
+  1840→                                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Recommended Actions</p>
+  1841→                                <div className="flex flex-wrap gap-2">
+  1842→                                  {analysis.recommended_actions.map((action, actionIdx) => (
+  1843→                                    <Badge key={actionIdx} variant="outline" className="text-xs py-1 px-2">
+  1844→                                      {action}
+  1845→                                    </Badge>
+  1846→                                  ))}
+  1847→                                </div>
+  1848→                              </div>
+  1849→                            )}
+  1850→                          </CardContent>
+  1851→                        </Card>
+  1852→                      </motion.div>
+  1853→                    );
+  1854→                  })}
+  1855→                </div>
+  1856→              </motion.section>
+  1857→            )}
+  1858→          </AnimatePresence>
+  1859→
+  1860→          {/* ── How It Works ────────────────────────────────────────────── */}
+  1861→          {!hasResults && !isLoading && !isComparing && !isAnalyzing && (
+  1862→            <section className="px-6 sm:px-12 py-8">
+  1863→              <motion.div
+  1864→                initial={{ opacity: 0, y: 20 }}
+  1865→                animate={{ opacity: 1, y: 0 }}
+  1866→                transition={{ duration: 0.6, delay: 0.5 }}
+  1867→              >
+  1868→                <h2 className="text-xl font-semibold mb-6">How It Works</h2>
+  1869→                <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+  1870→                  {[
+  1871→                    {
+  1872→                      step: '1',
+  1873→                      title: 'Upload PDFs',
+  1874→                      desc: 'Upload the old and new versions of your labour law document.',
+  1875→                      icon: Upload,
+  1876→                    },
+  1877→                    {
+  1878→                      step: '2',
+  1879→                      title: 'Compare & Analyze',
+  1880→                      desc: 'Our engine detects every change, then GLM AI analyzes compliance impact and risk.',
+  1881→                      icon: Brain,
+  1882→                    },
+  1883→                    {
+  1884→                      step: '3',
+  1885→                      title: 'Review & Act',
+  1886→                      desc: 'Review AI-powered insights, compliance checklist, and export results as JSON.',
+  1887→                      icon: ListChecks,
+  1888→                    },
+  1889→                  ].map((item) => (
+  1890→                    <Card key={item.step} className="border bg-card">
+  1891→                      <CardContent className="p-6">
+  1892→                        <div className="flex items-center gap-3 mb-3">
+  1893→                          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-teal-100 dark:bg-teal-900/30 text-teal-700 dark:text-teal-300 font-bold text-sm">
+  1894→                            {item.step}
+  1895→                          </div>
+  1896→                          <h3 className="font-semibold">{item.title}</h3>
+  1897→                        </div>
+  1898→                        <p className="text-sm text-muted-foreground leading-relaxed">
+  1899→                          {item.desc}
+  1900→                        </p>
+  1901→                      </CardContent>
+  1902→                    </Card>
+  1903→                  ))}
+  1904→                </div>
+  1905→              </motion.div>
+  1906→            </section>
+  1907→          )}
+  1908→
+  1909→          {/* Spacer pushes footer to bottom when content is short */}
+  1910→          <div className="flex-1" />
+  1911→
+  1912→          {/* ── Footer ──────────────────────────────────────────────────── */}
+  1913→          <footer className="mt-auto border-t bg-muted/30 px-6 sm:px-12 py-4">
+  1914→            <div className="flex flex-col sm:flex-row items-center justify-between gap-2 text-sm text-muted-foreground">
+  1915→              <div className="flex items-center gap-2">
+  1916→                <Scale className="h-4 w-4" />
+  1917→                <span>AI Labour Law Change Analyzer</span>
+  1918→              </div>
+  1919→              <span>Version {PROJECT_INFO.version}</span>
+  1920→            </div>
+  1921→          </footer>
+  1922→        </main>
+  1923→      </div>
+  1924→    </div>
+  1925→  );
+  1926→}
+  1927→

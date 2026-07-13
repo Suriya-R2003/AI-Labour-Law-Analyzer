@@ -1,7 +1,60 @@
 ---
-Task ID: 1
+Task ID: 5
 Agent: Main Orchestrator
-Task: Initialize AI Labour Law Change Analyzer project
+Task: Phase 5 — Executive Dashboard & Analytics
+
+Work Log:
+- Created `src/lib/dashboard-utils.ts` with pure computation functions:
+  - `computeRiskDistribution()` — counts High/Medium/Low risk levels from AI changes
+  - `computeDepartmentImpact()` — counts changes per department from AI impact text
+  - `computeChangeCategories()` — classifies changes into Compensation, Working Hours, Leave, Benefits, Safety, Contracts, Compliance, Other using keyword matching
+  - `computeUrgencyDistribution()` — counts Immediate/Within 30 days/Future from AI changes
+  - `computeComplianceScore()` — calculates 0-100 score using weighted deductions (-15 per High risk, -8 per Medium, -3 per Low, -10 per Immediate, -4 per Within 30 days, +1 per checklist item up to +10)
+  - `computeExecutiveInsights()` — generates top 5 changes, highest risks, most affected department, most urgent action, estimated workload
+  - `computeDashboardData()` — orchestrates all computations from compareResult + analyzeResult
+- Created `src/components/dashboard.tsx` with full dashboard component:
+  - KPICard component — clickable cards with filter integration
+  - RiskDistributionChart — Recharts PieChart with click-to-filter
+  - DepartmentImpactChart — Recharts BarChart (horizontal) with click-to-filter
+  - ChangeCategoriesChart — Recharts BarChart (vertical) with click-to-filter
+  - UrgencyTimelineChart — Recharts PieChart with click-to-filter
+  - ComplianceScoreGauge — SVG circular gauge with animated progress ring
+  - ExecutiveInsightsPanel — list of insight cards with severity indicators
+  - DashboardSection — main container with header, export button, all chart sections, filter indicator
+- Updated `src/app/page.tsx`:
+  - Added imports for DashboardSection, computeDashboardData, DashboardFilter
+  - Added `dashboardFilter` state and `dashboardData` computed value
+  - Updated `filteredChanges` to respect dashboard interactive filters (risk, department, changeType, urgency, category)
+  - Added `handleExportDashboard` function for JSON export of dashboard + comparison + AI data
+  - Inserted Executive Dashboard section between AI analysis loading and Detailed AI Analysis
+  - Made department badges in Affected Departments card clickable with filter integration
+  - Added dashboard filter indicator in Change-by-Change Analysis section
+  - Updated How It Works: "Dashboard & Act" step with Activity icon
+  - Updated sidebar features: added "Executive Dashboard" feature
+  - Updated tech stack: added "Recharts"
+  - Version bumped to 5.0
+- Updated `README.md` with Phase 5 documentation:
+  - Added 9 new feature rows in the Features table
+  - Updated Tech Stack with Recharts
+  - Updated Architecture diagram with Executive Dashboard block
+  - Updated Data Flow with dashboard steps (11-13)
+  - Added "Executive Dashboard" section with Dashboard Sections, Compliance Score Algorithm, Change Category Detection
+  - Updated Project Structure with new files (dashboard.tsx, dashboard-utils.ts)
+  - Added Phase 5 checklist in Phase Status
+  - Updated version to 5.0
+- Fixed runtime error: added missing `Info` import in dashboard.tsx
+- Removed unused imports (useMemo, Legend, Separator) from dashboard.tsx
+- All lint checks pass, no console errors
+- End-to-end verified with Agent Browser: upload → extract → compare → AI analyze → dashboard → interactive filtering
+
+Stage Summary:
+- Full executive dashboard working with 7 KPI cards, 4 charts (2 pie, 2 bar), compliance score gauge, and executive insights
+- Interactive filtering: click any KPI card, chart element, department, risk level, or urgency to filter the change list
+- Charts use Recharts with animations and dark/light theme support
+- Compliance score calculated with weighted algorithm (0-100%)
+- Dashboard JSON export working
+- All existing functionality preserved (upload, extraction, comparison, AI analysis, search, filters, JSON export)
+- Version 5.0
 
 Work Log:
 - Created project directory structure: data/uploads, data/reports, utils/, prompts/, assets/

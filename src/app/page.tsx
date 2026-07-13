@@ -35,6 +35,7 @@ import {
   AlertTriangle,
   ListChecks,
   Building2,
+  Activity,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -47,6 +48,12 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { DashboardSection } from '@/components/dashboard';
+import {
+  computeDashboardData,
+  type DashboardFilter,
+  type DashboardData,
+} from '@/lib/dashboard-utils';
 
 // ─── API Endpoints ──────────────────────────────────────────────────────────────────
 
@@ -168,7 +175,7 @@ const ACCEPTED_TYPE = 'application/pdf';
 const PREVIEW_LENGTH = 1000;
 
 const PROJECT_INFO = {
-  version: '4.0',
+  version: '5.0',
   description:
     'Automatically compare labour law documents, detect amendments, and generate compliance summaries using AI.',
   features: [
@@ -176,8 +183,9 @@ const PROJECT_INFO = {
     { icon: GitCompare, label: 'Smart Comparison', desc: 'Detect additions, removals, modifications' },
     { icon: Brain, label: 'AI Compliance', desc: 'GLM-powered compliance analysis' },
     { icon: Shield, label: 'Risk Assessment', desc: 'Classify changes by risk and urgency' },
+    { icon: Activity, label: 'Executive Dashboard', desc: 'Analytics, charts, and compliance score' },
   ],
-  techStack: ['Next.js 16', 'TypeScript', 'FastAPI', 'pdfplumber', 'GLM AI'],
+  techStack: ['Next.js 16', 'TypeScript', 'FastAPI', 'pdfplumber', 'GLM AI', 'Recharts'],
 };
 
 /** Change type badge color config */
@@ -910,6 +918,15 @@ export default function Home() {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<ChangeFilter>('all');
 
+  // Dashboard filter state (interactive filtering from dashboard clicks)
+  const [dashboardFilter, setDashboardFilter] = useState<DashboardFilter>({ type: 'none', value: '' });
+
+  // Compute dashboard data from comparison + AI analysis
+  const dashboardData = useMemo<DashboardData | null>(
+    () => computeDashboardData(compareResult, analyzeResult),
+    [compareResult, analyzeResult]
+  );
+
   const bothUploaded = !!(oldFile && newFile);
 
   /** Validate and set an uploaded file */
@@ -922,6 +939,7 @@ export default function Home() {
       setCompareError(null);
       setAnalyzeResult(null);
       setAnalyzeError(null);
+      setDashboardFilter({ type: 'none', value: '' });
 
       // Validate type
       if (file.type !== ACCEPTED_TYPE && !file.name.toLowerCase().endsWith('.pdf')) {
@@ -1125,6 +1143,7 @@ export default function Home() {
     setAnalyzeError(null);
     setSearchQuery('');
     setActiveFilter('all');
+    setDashboardFilter({ type: 'none', value: '' });
     setErrorMsg(null);
     setLoadingStep('uploading');
   }, []);
@@ -1153,6 +1172,41 @@ export default function Home() {
     URL.revokeObjectURL(url);
   }, [compareResult]);
 
+  /** Export dashboard data as JSON */
+  const handleExportDashboard = useCallback(() => {
+    if (!dashboardData) return;
+
+    const exportData = {
+      dashboard: dashboardData,
+      comparison: compareResult
+        ? { summary: compareResult.summary, changes: compareResult.changes }
+        : null,
+      aiAnalysis: analyzeResult
+        ? {
+            overall_summary: analyzeResult.overall_summary,
+            overall_risk: analyzeResult.overall_risk,
+            affected_departments: analyzeResult.affected_departments,
+            changes: analyzeResult.changes,
+            compliance_checklist: analyzeResult.compliance_checklist,
+          }
+        : null,
+      exportedAt: new Date().toISOString(),
+      version: PROJECT_INFO.version,
+    };
+
+    const blob = new Blob([JSON.stringify(exportData, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `dashboard-analytics-${Date.now()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }, [dashboardData, compareResult, analyzeResult]);
+
   // Determine if we have results to show
   const hasResults = uploadResult !== null;
   const hasOldResult = uploadResult?.old_document !== null;
@@ -1166,9 +1220,78 @@ export default function Home() {
 
     let changes = compareResult.changes;
 
-    // Apply type filter
+    // Apply type filter (from the filter buttons)
     if (activeFilter !== 'all') {
       changes = changes.filter((c) => c.type === activeFilter);
+    }
+
+    // Apply dashboard interactive filter
+    if (dashboardFilter.type !== 'none' && dashboardFilter.value) {
+      const aiChangesBySection = new Map<string, AIChangeAnalysis>();
+      if (analyzeResult?.changes) {
+        for (const ac of analyzeResult.changes) {
+          aiChangesBySection.set(ac.section, ac);
+        }
+      }
+
+      switch (dashboardFilter.type) {
+        case 'risk': {
+          // Filter changes whose AI analysis has the selected risk level
+          const matchingSections = new Set<string>();
+          for (const ac of analyzeResult?.changes || []) {
+            if (ac.risk === dashboardFilter.value) matchingSections.add(ac.section);
+          }
+          changes = changes.filter((c) => matchingSections.has(c.section));
+          break;
+        }
+        case 'department': {
+          // Filter changes whose AI analysis mentions the selected department
+          const matchingSections = new Set<string>();
+          for (const ac of analyzeResult?.changes || []) {
+            if (ac.impact.toLowerCase().includes(dashboardFilter.value.toLowerCase())) {
+              matchingSections.add(ac.section);
+            }
+          }
+          changes = changes.filter((c) => matchingSections.has(c.section));
+          break;
+        }
+        case 'changeType': {
+          if (dashboardFilter.value === 'all') {
+            // Show only changed (non-unchanged) sections
+            changes = changes.filter((c) => c.type !== 'Unchanged');
+          } else {
+            changes = changes.filter((c) => c.type === dashboardFilter.value);
+          }
+          break;
+        }
+        case 'urgency': {
+          const matchingSections = new Set<string>();
+          for (const ac of analyzeResult?.changes || []) {
+            if (ac.urgency === dashboardFilter.value) matchingSections.add(ac.section);
+          }
+          changes = changes.filter((c) => matchingSections.has(c.section));
+          break;
+        }
+        case 'category': {
+          // Use the same category classification logic
+          changes = changes.filter((c) => {
+            const combined = `${c.section} ${c.old_text} ${c.new_text}`.toLowerCase();
+            const categoryKeywords: Record<string, string[]> = {
+              Compensation: ['wage', 'salary', 'pay', 'compensation', 'remuneration', 'bonus', 'overtime pay', 'da', 'dearness allowance', 'hra', 'pf', 'provident fund', 'esi', 'gratuity', 'minimum wage'],
+              'Working Hours': ['working hours', 'work hours', 'overtime', 'shift', 'hours of work', 'daily hours', 'weekly hours', 'rest period', 'break'],
+              'Leave Policies': ['leave', 'casual leave', 'sick leave', 'annual leave', 'maternity', 'paternity', 'earned leave', 'holiday', 'vacation', 'absence'],
+              Benefits: ['benefit', 'allowance', 'medical', 'insurance', 'welfare', 'transport', 'housing', 'education', 'training allowance'],
+              Safety: ['safety', 'health', 'hazard', 'accident', 'injury', 'occupational', 'protective', 'emergency', 'first aid', 'ppe'],
+              Contracts: ['contract', 'agreement', 'employment', 'appointment', 'termination', 'notice', 'separation', 'retrenchment', 'dismissal', 'probation'],
+              Compliance: ['compliance', 'regulation', 'filing', 'return', 'record', 'register', 'inspection', 'penalty', 'fine', 'violation', 'audit'],
+            };
+            const keywords = categoryKeywords[dashboardFilter.value];
+            if (!keywords) return true;
+            return keywords.some((kw) => combined.includes(kw));
+          });
+          break;
+        }
+      }
     }
 
     // Apply search query
@@ -1183,7 +1306,7 @@ export default function Home() {
     }
 
     return changes;
-  }, [compareResult, activeFilter, searchQuery]);
+  }, [compareResult, activeFilter, searchQuery, dashboardFilter, analyzeResult]);
 
   // Filter button options
   const filterOptions: { key: ChangeFilter; label: string; count: number }[] = [
@@ -1702,6 +1825,26 @@ export default function Home() {
             )}
           </AnimatePresence>
 
+          {/* ── Executive Dashboard ───────────────────────────────────────── */}
+          <AnimatePresence>
+            {hasAIAnalysis && !isAnalyzing && analyzeResult?.success && dashboardData && (
+              <motion.section
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={{ duration: 0.5 }}
+                className="px-6 sm:px-12 py-6"
+              >
+                <DashboardSection
+                  data={dashboardData}
+                  dashboardFilter={dashboardFilter}
+                  onFilterChange={setDashboardFilter}
+                  onExportDashboard={handleExportDashboard}
+                />
+              </motion.section>
+            )}
+          </AnimatePresence>
+
           {/* ── AI Compliance Analysis Results ────────────────────────── */}
           <AnimatePresence>
             {hasAIAnalysis && !isAnalyzing && analyzeResult?.success && (
@@ -1715,7 +1858,7 @@ export default function Home() {
                 {/* Section header */}
                 <div className="flex items-center gap-2 mb-6">
                   <Brain className="h-5 w-5 text-teal-600 dark:text-teal-400" />
-                  <h2 className="text-xl font-semibold">AI Compliance Analysis</h2>
+                  <h2 className="text-xl font-semibold">Detailed AI Analysis</h2>
                 </div>
 
                 {/* Executive Summary Card */}
@@ -1745,7 +1888,7 @@ export default function Home() {
                   </CardContent>
                 </Card>
 
-                {/* Affected Departments & Risk Overview */}
+                {/* Affected Departments & Compliance Checklist */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
                   {/* Affected Departments */}
                   <Card className="border shadow-sm">
@@ -1756,9 +1899,23 @@ export default function Home() {
                       </div>
                       <div className="flex flex-wrap gap-2">
                         {(analyzeResult.affected_departments || []).map((dept) => (
-                          <Badge key={dept} variant="secondary" className="text-sm px-3 py-1">
+                          <button
+                            key={dept}
+                            onClick={() => {
+                              if (dashboardFilter.type === 'department' && dashboardFilter.value === dept) {
+                                setDashboardFilter({ type: 'none', value: '' });
+                              } else {
+                                setDashboardFilter({ type: 'department', value: dept });
+                              }
+                            }}
+                            className={`inline-flex items-center rounded-full px-3 py-1 text-sm transition-all ${
+                              dashboardFilter.type === 'department' && dashboardFilter.value === dept
+                                ? 'bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300 ring-2 ring-teal-500'
+                                : 'bg-secondary text-secondary-foreground hover:bg-teal-100 hover:text-teal-700 dark:hover:bg-teal-900/40 dark:hover:text-teal-300'
+                            }`}
+                          >
                             {dept}
-                          </Badge>
+                          </button>
                         ))}
                         {(!analyzeResult.affected_departments || analyzeResult.affected_departments.length === 0) && (
                           <p className="text-sm text-muted-foreground">No specific departments identified.</p>
@@ -1773,6 +1930,9 @@ export default function Home() {
                       <div className="flex items-center gap-2 mb-4">
                         <ListChecks className="h-5 w-5 text-teal-600 dark:text-teal-400" />
                         <h3 className="font-semibold">Compliance Checklist</h3>
+                        <Badge variant="outline" className="text-xs ml-auto">
+                          {(analyzeResult.compliance_checklist || []).length} items
+                        </Badge>
                       </div>
                       <ul className="space-y-2 max-h-64 overflow-y-auto">
                         {(analyzeResult.compliance_checklist || []).map((item, index) => (
@@ -1791,7 +1951,21 @@ export default function Home() {
 
                 {/* AI Analysis Cards for Each Change */}
                 <div className="space-y-4">
-                  <h3 className="font-semibold text-base">Change-by-Change Analysis</h3>
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-semibold text-base">Change-by-Change Analysis</h3>
+                    {dashboardFilter.type !== 'none' && (
+                      <div className="flex items-center gap-2 text-sm text-teal-600 dark:text-teal-400">
+                        <Activity className="h-3.5 w-3.5" />
+                        <span>Filtered by {dashboardFilter.type}: {dashboardFilter.value}</span>
+                        <button
+                          onClick={() => setDashboardFilter({ type: 'none', value: '' })}
+                          className="text-xs hover:underline"
+                        >
+                          Clear
+                        </button>
+                      </div>
+                    )}
+                  </div>
                   {(analyzeResult.changes || []).map((analysis, index) => {
                     const riskConf = RISK_CONFIG[analysis.risk] || RISK_CONFIG.Medium;
                     const urgencyConf = URGENCY_CONFIG[analysis.urgency] || URGENCY_CONFIG['Within 30 days'];
@@ -1882,9 +2056,9 @@ export default function Home() {
                     },
                     {
                       step: '3',
-                      title: 'Review & Act',
-                      desc: 'Review AI-powered insights, compliance checklist, and export results as JSON.',
-                      icon: ListChecks,
+                      title: 'Dashboard & Act',
+                      desc: 'Explore interactive charts, compliance score, and export analytics as JSON.',
+                      icon: Activity,
                     },
                   ].map((item) => (
                     <Card key={item.step} className="border bg-card">

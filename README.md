@@ -26,8 +26,17 @@ The **AI Labour Law Change Analyzer** is a web application designed to help lega
 | **Business Impact** | Department-level impact analysis (HR, Payroll, Legal, etc.) | ✅ Phase 4 |
 | **Recommended Actions** | Specific, actionable compliance recommendations | ✅ Phase 4 |
 | **Compliance Checklist** | Generated actionable compliance checklist | ✅ Phase 4 |
-| **Compliance Report** | Generate detailed compliance summary reports | 🔜 Phase 5 |
-| **Report Export** | Export reports as PDF, HTML, or Markdown | 🔜 Phase 5 |
+| **Executive Dashboard** | KPI cards, charts, compliance score, executive insights | ✅ Phase 5 |
+| **Risk Distribution Chart** | Interactive pie chart showing High/Medium/Low risk counts | ✅ Phase 5 |
+| **Department Impact Chart** | Horizontal bar chart showing changes per department | ✅ Phase 5 |
+| **Change Categories** | Group changes into Compensation, Working Hours, Leave, etc. | ✅ Phase 5 |
+| **Urgency Timeline** | Visual breakdown of Immediate / Within 30 days / Future | ✅ Phase 5 |
+| **Compliance Score** | Overall compliance readiness score (0-100%) with gauge | ✅ Phase 5 |
+| **Executive Insights** | AI-generated highlights: top changes, risks, workload | ✅ Phase 5 |
+| **Interactive Filtering** | Click KPI/dept/risk/chart to filter change list | ✅ Phase 5 |
+| **Dashboard Export** | Export dashboard analytics as JSON | ✅ Phase 5 |
+| **Compliance Report** | Generate detailed compliance summary reports | 🔜 Phase 6 |
+| **Report Export** | Export reports as PDF, HTML, or Markdown | 🔜 Phase 6 |
 
 ## Tech Stack
 
@@ -35,6 +44,7 @@ The **AI Labour Law Change Analyzer** is a web application designed to help lega
 - **Framework**: Next.js 16 (App Router)
 - **Language**: TypeScript 5
 - **Styling**: Tailwind CSS 4 + shadcn/ui
+- **Charts**: Recharts (interactive, animated)
 - **Animations**: Framer Motion
 - **Icons**: Lucide React
 
@@ -74,8 +84,20 @@ The **AI Labour Law Change Analyzer** is a web application designed to help lega
                              │      │   sdk)          │
                              │      └─────────────────┘
                              │
+                      /api/extract
                       /api/compare
                       /api/analyze
+
+┌─────────────────────────────────────────────────────────────────┐
+│                     Executive Dashboard                          │
+│  ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────────────┐   │
+│  │ KPI Cards│ │Risk Chart│ │Dept Chart│ │ Compliance Score │   │
+│  └──────────┘ └──────────┘ └──────────┘ └──────────────────┘   │
+│  ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────────────┐   │
+│  │Categories│ │Urgency   │ │Insights  │ │ Interactive      │   │
+│  │Chart     │ │Timeline  │ │Panel     │ │ Filtering        │   │
+│  └──────────┘ └──────────┘ └──────────┘ └──────────────────┘   │
+└─────────────────────────────────────────────────────────────────┘
 ```
 
 **Data Flow:**
@@ -89,7 +111,9 @@ The **AI Labour Law Change Analyzer** is a web application designed to help lega
 8. Frontend automatically sends comparison JSON to `/api/analyze`
 9. Next.js API route calls GLM via z-ai-web-dev-sdk (server-side)
 10. GLM analyzes each change and returns compliance insights
-11. Frontend displays AI analysis with risk badges, checklist, and recommendations
+11. Frontend displays Executive Dashboard with KPI cards, charts, and compliance score
+12. Interactive filtering: click any chart element or KPI card to filter the change list
+13. Detailed AI analysis section shows per-change risk, urgency, and recommendations
 
 ## AI Workflow
 
@@ -223,7 +247,7 @@ Documents are split into logical sections using:
 ```
 ├── src/
 │   ├── app/
-│   │   ├── page.tsx              # Main homepage with upload, comparison, & AI analysis UI
+│   │   ├── page.tsx              # Main homepage with upload, comparison, dashboard, & AI analysis UI
 │   │   ├── layout.tsx            # Root layout with metadata
 │   │   ├── globals.css           # Global styles
 │   │   └── api/
@@ -233,7 +257,11 @@ Documents are split into logical sections using:
 │   │       │   └── route.ts      # Document comparison API endpoint
 │   │       └── analyze/
 │   │           └── route.ts      # AI compliance analysis API endpoint (GLM)
-│   ├── components/ui/            # shadcn/ui components
+│   ├── components/
+│   │   ├── ui/                   # shadcn/ui components
+│   │   └── dashboard.tsx         # Executive Dashboard components (KPI, charts, score, insights)
+│   ├── lib/
+│   │   └── dashboard-utils.ts    # Dashboard analytics computation (score, categories, insights)
 │   ├── hooks/                    # Custom React hooks
 │   └── lib/                      # Utility functions
 │
@@ -329,10 +357,58 @@ bun run db:push
 2. **Extract Text**: Click "Analyze Changes" — PDFs are sent to the Python backend for text extraction using pdfplumber
 3. **Compare Documents**: Extracted texts are automatically sent for comparison using the difflib engine
 4. **AI Analysis**: Comparison results are automatically sent to GLM for compliance analysis
-5. **Review Results**: View AI-powered executive summary, risk assessment, change explanations, and recommendations
-6. **Compliance Checklist**: Follow the generated checklist for compliance actions
-7. **Search & Filter**: Search comparison results by section name or change type
-8. **Export**: Download comparison results as structured JSON
+5. **Executive Dashboard**: View KPI cards, risk distribution chart, department impact, change categories, urgency timeline, compliance score, and executive insights
+6. **Interactive Filtering**: Click any KPI card, chart segment, department, or risk level to filter the detailed change list
+7. **Detailed Analysis**: Review AI-powered explanations, business impacts, risk badges, urgency classifications, and recommended actions for each change
+8. **Compliance Checklist**: Follow the generated checklist for compliance actions
+9. **Export**: Download comparison results or dashboard analytics as structured JSON
+
+## Executive Dashboard
+
+### Dashboard Sections
+
+1. **Executive KPI Cards** — Total Changes, Added, Removed, Modified, Overall Risk, Affected Departments, Checklist Items
+2. **Risk Distribution** — Interactive pie chart (High/Medium/Low) with click-to-filter
+3. **Department Impact** — Horizontal bar chart showing changes per department (HR, Payroll, Legal, Finance, Operations, Other)
+4. **Change Categories** — Bar chart grouping changes into Compensation, Working Hours, Leave Policies, Benefits, Safety, Contracts, Compliance, Other
+5. **Urgency Timeline** — Pie chart showing Immediate, Within 30 days, Future distribution
+6. **Compliance Score** — Circular gauge (0-100%) with color-coded level (Excellent/Good/Fair/Poor/Critical) and explanation
+7. **Executive Insights** — Top 5 changes, highest business risks, most affected department, most urgent action, estimated compliance workload
+8. **Interactive Filtering** — Click any chart element, KPI card, or department badge to filter the change list
+
+### Compliance Score Algorithm
+
+The compliance readiness score is calculated as:
+- Start at 100
+- Each High-risk change: -15 points
+- Each Medium-risk change: -8 points
+- Each Low-risk change: -3 points
+- Each Immediate urgency: -10 points
+- Each "Within 30 days" urgency: -4 points
+- Bonus: +1 per checklist item (up to +10)
+- Clamped to 0-100
+
+Score ranges:
+- 85-100: Excellent (green) — Low overall risk
+- 70-84: Good (teal) — Moderate risk
+- 50-69: Fair (amber) — Significant gaps
+- 30-49: Poor (orange) — High compliance risk
+- 0-29: Critical (red) — Urgent response required
+
+### Change Category Detection
+
+Changes are automatically classified into categories based on keyword matching against section names and content:
+
+| Category | Keywords |
+|---|---|
+| Compensation | wage, salary, pay, bonus, overtime pay, PF, ESI, gratuity, minimum wage |
+| Working Hours | working hours, shift, overtime, rest period, break |
+| Leave Policies | leave, maternity, paternity, holiday, vacation, absence |
+| Benefits | benefit, allowance, medical, insurance, welfare |
+| Safety | safety, health, hazard, accident, occupational, PPE |
+| Contracts | contract, employment, termination, notice, probation |
+| Compliance | compliance, regulation, filing, penalty, audit |
+| Other | Anything not matching the above |
 
 ## Supported PDF Files
 
@@ -399,7 +475,21 @@ bun run db:push
 - [x] Graceful degradation when GLM is unavailable
 - [x] Security: API keys never exposed, managed by SDK
 
-### 🔜 Phase 5 — Reporting
+### ✅ Phase 5 — Executive Dashboard & Analytics
+- [x] Executive KPI Cards (Total Changes, Added, Removed, Modified, Overall Risk, Departments, Checklist Items)
+- [x] Risk Distribution interactive pie chart (High/Medium/Low)
+- [x] Department Impact horizontal bar chart (HR, Payroll, Legal, Finance, Operations, Other)
+- [x] Change Categories bar chart (Compensation, Working Hours, Leave, Benefits, Safety, Contracts, Compliance, Other)
+- [x] Urgency Timeline pie chart (Immediate, Within 30 days, Future)
+- [x] Compliance Score circular gauge (0-100%) with color-coded levels
+- [x] Executive Insights panel (top changes, risks, departments, urgency, workload)
+- [x] Interactive filtering from dashboard (click KPI/dept/risk/urgency/category to filter changes)
+- [x] Dashboard JSON export
+- [x] Charts use Recharts with animations
+- [x] Responsive layout (mobile and desktop)
+- [x] Dark/light theme support via existing theme system
+
+### 🔜 Phase 6 — Reporting
 - [ ] Compliance report generation using ReportLab
 - [ ] Report export (PDF/HTML/Markdown)
 - [ ] Visual change highlighting
@@ -421,4 +511,4 @@ MIT
 
 ---
 
-*Version 4.0 — AI Labour Law Change Analyzer*
+*Version 5.0 — AI Labour Law Change Analyzer*
