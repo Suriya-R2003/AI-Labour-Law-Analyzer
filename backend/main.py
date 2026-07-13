@@ -18,6 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import CORS_ORIGINS, HOST, PORT
 from .routes.upload import router as upload_router
 from .routes.compare import router as compare_router
+from .routes.analyze import router as analyze_router
 
 # ─── Application Setup ───────────────────────────────────────────────────────────
 
@@ -47,6 +48,7 @@ app.add_middleware(
 
 app.include_router(upload_router)
 app.include_router(compare_router)
+app.include_router(analyze_router)
 
 
 # ─── Health Check ─────────────────────────────────────────────────────────────────
@@ -76,5 +78,6 @@ async def root():
         "endpoints": {
             "upload": "POST /upload",
             "compare": "POST /compare",
+            "analyze": "POST /analyze",
         },
     }

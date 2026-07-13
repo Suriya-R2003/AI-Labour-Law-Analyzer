@@ -121,3 +121,72 @@ Stage Summary:
 - JSON export working
 - FastAPI backend has /compare endpoint available for standalone mode
 - End-to-end verified with Agent Browser: upload → extract → compare → search → filter → export
+
+---
+Task ID: 4
+Agent: Main Orchestrator
+Task: Phase 4 — GLM AI Compliance Analysis
+
+Work Log:
+- Updated prompts/labour_analysis_prompt.txt with comprehensive prompt template:
+  - Instructs GLM to analyze only comparison JSON, never hallucinate
+  - Separates facts from assumptions
+  - Returns structured JSON only with professional legal/HR language
+  - Defines risk classification guide (High/Medium/Low)
+  - Defines urgency classification guide (Immediate/Within 30 days/Future)
+  - Includes affected departments guide (HR, Payroll, Legal, Finance, Operations)
+  - Provides example input/output for Minimum Wage change
+- Created backend/services/glm_service.py:
+  - Loads prompt template from prompts/labour_analysis_prompt.txt
+  - Prepares analysis prompt from comparison JSON only (never sends full PDF text)
+  - Calls GLM via z-ai CLI subprocess with retry logic
+  - Validates and parses AI response (handles markdown code blocks, malformed JSON)
+  - Validates response structure with defaults for missing fields
+  - Graceful degradation when GLM unavailable
+  - CLI interface for stdin input
+- Created backend/routes/analyze.py with POST /analyze endpoint
+- Added AI analysis Pydantic models to backend/models/__init__.py:
+  - AnalyzeRequest, AIChangeAnalysis, AnalyzeResponse
+- Updated backend/main.py to register analyze router and endpoint
+- Created src/app/api/analyze/route.ts (Next.js API route):
+  - Uses z-ai-web-dev-sdk directly (server-side only)
+  - Loads prompt template from file system
+  - Sends only comparison JSON to GLM — never full PDF text
+  - Validates AI response structure with type safety
+  - Graceful degradation responses for all error cases
+  - Security: API keys handled by SDK, never exposed
+- Updated frontend page.tsx:
+  - New types: AIChangeAnalysis, AnalyzeResponse, AILoadingStepKey
+  - New state: isAnalyzing, aiLoadingStep, analyzeResult, analyzeError
+  - AI loading step config: Analyzing → Insights → Impact → Recommendations → Completed
+  - Risk config: High=Red, Medium=Amber/Yellow, Low=Green/Emerald
+  - Urgency config: Immediate=Red, Within 30 days=Amber, Future=Gray
+  - handleAIAnalysis callback with loading animation and error handling
+  - Auto-triggers AI analysis after comparison succeeds
+  - AI Compliance Analysis section with:
+    - Executive Summary card with overall risk badge
+    - Affected Departments card with badge chips
+    - Compliance Checklist card with ☐ markers
+    - Change-by-Change Analysis cards with explanation, impact, risk badge, urgency badge, recommended actions
+  - AI loading indicator with 5-step animation
+  - Graceful degradation error message when GLM unavailable
+  - Updated How It Works section (Compare & Analyze, Review & Act)
+  - Updated sidebar features (AI Compliance, Risk Assessment)
+  - Updated tech stack (GLM AI)
+  - Version bumped to 4.0
+- Updated README.md with Phase 4 documentation:
+  - AI workflow, GLM integration, environment variables, graceful degradation
+  - POST /analyze API endpoint documentation with request/response examples
+  - Updated architecture diagram, project structure, feature table
+  - Updated Phase Status with all Phase 4 items checked
+- All lint checks pass, no console errors
+- End-to-end verified with Agent Browser: upload → extract → compare → AI analyze all working
+
+Stage Summary:
+- Full AI compliance analysis pipeline working: Frontend → Next.js API → z-ai-web-dev-sdk → GLM → structured JSON
+- GLM correctly generates executive summaries, risk assessments, urgency classifications, business impacts, recommended actions, and compliance checklists
+- Risk badges use correct colors: Red for High, Amber for Medium, Green for Low
+- Urgency badges use correct colors: Red for Immediate, Amber for Within 30 days
+- Graceful degradation tested and working when GLM is unavailable
+- Security: API keys never exposed, handled internally by z-ai-web-dev-sdk
+- Comparison engine remains fully functional without AI

@@ -1,0 +1,657 @@
+- main
+  - generic
+    - generic
+      - image "AI Labour Law Change Analyzer illustration"
+    - StaticText "AI-Powered Analysis"
+    - heading "AI Labour Law Change Analyzer" [level=1, ref=e28]
+      - StaticText "AI Labour Law"
+      - LineBreak "\n"
+      - StaticText "Change Analyzer"
+    - paragraph
+      - StaticText "Automatically compare labour law documents, detect amendments, and generate compliance summaries using AI."
+  - heading "Upload Documents" [level=2, ref=e5]
+  - generic [ref=e6] clickable [cursor:pointer, onclick]
+    - button "Upload Upload Old Labour Law" [ref=e29]: No file chosen
+    - paragraph
+      - StaticText "File Uploaded"
+    - paragraph
+      - StaticText "old_law.pdf"
+    - paragraph
+      - StaticText "1.9 KB"
+    - button "Remove" [ref=e30]
+  - generic [ref=e7] clickable [cursor:pointer, onclick]
+    - button "Upload Upload New Labour Law" [ref=e31]: No file chosen
+    - paragraph
+      - StaticText "File Uploaded"
+    - paragraph
+      - StaticText "new_law.pdf"
+    - paragraph
+      - StaticText "2.0 KB"
+    - button "Remove" [ref=e32]
+  - generic [ref=e8] clickable [onclick]
+    - button "Analyze Changes" [ref=e33]
+  - button "New Analysis" [ref=e9]
+  - generic
+    - heading "Extraction Results" [level=2, ref=e10]
+    - generic
+      - generic [ref=e34] clickable [cursor:pointer, onclick]
+        - heading "Old Labour Law" [level=3, ref=e37]
+        - paragraph
+          - StaticText "old_law.pdf"
+        - StaticText "Extracted"
+      - StaticText "1"
+      - StaticText "Pages"
+      - StaticText "666"
+      - StaticText "Characters"
+      - StaticText "OK"
+      - StaticText "Status"
+      - StaticText "Text Preview"
+      - StaticText "First "
+      - StaticText "1,000"
+      - StaticText " characters"
+      - StaticText "1. Minimum Wage\nMinimum wage is Rs 12,000 per month for all workers.\nThis applies to all establishments covered under the Act.\n2. Working Hours\nStandard working hours shall not exceed 48 hours per week.\nNo worker shall be required to work more than 9 hours per day.\n3. Leave Policy\nAll employees are entitled to 15 days of annual leave.\nUnused leave may be carried forward to the next year.\n4. Provident Fund\nBoth employer and employee shall contribute 12% of basic salary.\nThe fund shall be managed by the Regional PF Commissioner.\n5. Employee State Insurance\nAll employees earning below Rs 21,000 per month are covered.\nThe employer contribution is 4.75% of wages."
+    - generic
+      - generic [ref=e35] clickable [cursor:pointer, onclick]
+        - heading "New Labour Law" [level=3, ref=e38]
+        - paragraph
+          - StaticText "new_law.pdf"
+        - StaticText "Extracted"
+      - StaticText "1"
+      - StaticText "Pages"
+      - StaticText "921"
+      - StaticText "Characters"
+      - StaticText "OK"
+      - StaticText "Status"
+      - StaticText "Text Preview"
+      - StaticText "First "
+      - StaticText "1,000"
+      - StaticText " characters"
+      - StaticText "1. Minimum Wage\nMinimum wage is Rs 13,500 per month for all workers.\nThis applies to all establishments covered under the Act.\nThe revision shall take effect from April 1, 2025.\n2. Working Hours\nStandard working hours shall not exceed 45 hours per week.\nNo worker shall be required to work more than 9 hours per day.\n3. Overtime Compensation\nOvertime shall be compensated at twice the regular rate of pay.\nOvertime is applicable when working hours exceed 9 hours per day.\n4. Leave Policy\nAll employees are entitled to 20 days of annual leave.\nUnused leave may be carried forward to the next year.\nSick leave of 12 days per year is now mandatory.\n5. Provident Fund\nBoth employer and employee shall contribute 12% of basic salary.\nThe fund shall be managed by the Regional PF Commissioner.\n6. Employee State Insurance\nAll employees earning below Rs 25,000 per month are covered.\nThe employer contribution is 3.75% of wages."
+  - generic
+    - heading "Comparison Results" [level=2, ref=e11]
+    - button "Export JSON" [ref=e12]
+    - StaticText "1"
+    - StaticText "Added Sections"
+    - StaticText "0"
+    - StaticText "Removed Sections"
+    - StaticText "5"
+    - StaticText "Modified Sections"
+    - StaticText "0"
+    - StaticText "Unchanged Sections"
+    - textbox "Search sections... (e.g. Minimum Wage, Overtime, Leave, PF, ESI)" [ref=e36]
+    - button "All 6" [ref=e13]
+      - StaticText "All"
+      - StaticText "6"
+    - button "Added 1" [ref=e14]
+      - StaticText "Added"
+      - StaticText "1"
+    - button "Removed 0" [ref=e15]
+      - StaticText "Removed"
+      - StaticText "0"
+    - button "Modified 5" [ref=e16]
+      - StaticText "Modified"
+      - StaticText "5"
+    - generic
+      - generic
+        - generic [ref=e39] clickable [cursor:pointer, onclick]
+          - paragraph
+            - StaticText "2. Working Hours"
+          - StaticText "Modified"
+        - StaticText "Old Text"
+        - StaticText "2. Working Hours\nStandard working hours shall not exceed 48 hours per week.\nNo worker shall be required to work more than 9 hours per day."
+        - StaticText "New Text"
+        - StaticText "2. Working Hours\nStandard working hours shall not exceed 45 hours per week.\nNo worker shall be required to work more than 9 hours per day."
+      - generic
+        - generic [ref=e40] clickable [cursor:pointer, onclick]
+          - paragraph
+            - StaticText "5. Provident Fund"
+          - StaticText "Modified"
+        - StaticText "Old Text"
+        - StaticText "4. Provident Fund\nBoth employer and employee shall contribute 12% of basic salary.\nThe fund shall be managed by the Regional PF Commissioner."
+        - StaticText "New Text"
+        - StaticText "5. Provident Fund\nBoth employer and employee shall contribute 12% of basic salary.\nThe fund shall be managed by the Regional PF Commissioner."
+      - generic
+        - generic [ref=e41] clickable [cursor:pointer, onclick]
+          - paragraph
+            - StaticText "6. Employee State Insurance"
+          - StaticText "Modified"
+        - StaticText "Old Text"
+        - StaticText "5. Employee State Insurance\nAll employees earning below Rs 21,000 per month are covered.\nThe employer contribution is 4.75% of wages."
+        - StaticText "New Text"
+        - StaticText "6. Employee State Insurance\nAll employees earning below Rs 25,000 per month are covered.\nThe employer contribution is 3.75% of wages."
+      - generic
+        - generic [ref=e42] clickable [cursor:pointer, onclick]
+          - paragraph
+            - StaticText "1. Minimum Wage"
+          - StaticText "Modified"
+        - StaticText "Old Text"
+        - StaticText "1. Minimum Wage\nMinimum wage is Rs 12,000 per month for all workers.\nThis applies to all establishments covered under the Act."
+        - StaticText "New Text"
+        - StaticText "1. Minimum Wage\nMinimum wage is Rs 13,500 per month for all workers.\nThis applies to all establishments covered under the Act.\nThe revision shall take effect from April 1, 2025."
+      - generic
+        - generic [ref=e43] clickable [cursor:pointer, onclick]
+          - paragraph
+            - StaticText "4. Leave Policy"
+          - StaticText "Modified"
+        - StaticText "Old Text"
+        - StaticText "3. Leave Policy\nAll employees are entitled to 15 days of annual leave.\nUnused leave may be carried forward to the next year."
+        - StaticText "New Text"
+        - StaticText "4. Leave Policy\nAll employees are entitled to 20 days of annual leave.\nUnused leave may be carried forward to the next year.\nSick leave of 12 days per year is now mandatory."
+      - generic
+        - generic [ref=e44] clickable [cursor:pointer, onclick]
+          - paragraph
+            - StaticText "3. Overtime Compensation"
+          - StaticText "Added"
+        - StaticText "New Text"
+        - StaticText "3. Overtime Compensation\nOvertime shall be compensated at twice the regular rate of pay.\nOvertime is applicable when working hours exceed 9 hours per day."
+  - generic
+    - heading "AI Compliance Analysis" [level=2, ref=e17]
+    - heading "Executive Summary" [level=3, ref=e18]
+    - StaticText "High"
+    - StaticText " Risk"
+    - paragraph
+      - StaticText "The amendments introduce significant changes to working hours, minimum wage, employee benefits, and overtime compensation. These changes will require immediate adjustments to payroll systems, employment contracts, and HR policies. The most impactful changes include reduced weekly working hours, increased minimum wage, expanded leave entitlements, and mandatory overtime provisions."
+    - heading "Affected Departments" [level=3, ref=e19]
+    - StaticText "HR"
+    - StaticText "Payroll"
+    - StaticText "Legal"
+    - StaticText "Finance"
+    - StaticText "Operations"
+    - heading "Compliance Checklist" [level=3, ref=e20]
+    - list
+      - listitem [level=1]
+        - StaticText "Update payroll system with new working hours (45 hours/week)"
+      - listitem [level=1]
+        - StaticText "Implement new minimum wage of Rs 13,500 effective April 1, 2025"
+      - listitem [level=1]
+        - StaticText "Update ESI contribution rate to 3.75% and coverage to Rs 25,000"
+      - listitem [level=1]
+        - StaticText "Add overtime compensation calculation (2x rate) to payroll system"
+      - listitem [level=1]
+        - StaticText "Update leave policy in HRIS (20 days annual, 12 days sick)"
+      - listitem [level=1]
+        - StaticText "Revise employee handbook with all new provisions"
+      - listitem [level=1]
+        - StaticText "Train managers on new working hours, overtime, and leave policies"
+      - listitem [level=1]
+        - StaticText "Review and update employment contracts to reference new terms"
+      - listitem [level=1]
+        - StaticText "Conduct compliance audit of all changes before implementation"
+      - listitem [level=1]
+        - StaticText "Notify employees of policy changes through official communication"
+    - heading "Change-by-Change Analysis" [level=3, ref=e21]
+    - heading "2. Working Hours" [level=4, ref=e22]
+    - StaticText "Immediate"
+    - StaticText "High"
+    - paragraph
+      - StaticText "EXPLANATION"
+    - paragraph
+      - StaticText "Standard working hours have been reduced from 48 to 45 hours per week, maintaining the 9-hour daily maximum."
+    - paragraph
+      - StaticText "BUSINESS IMPACT"
+    - paragraph
+      - StaticText "Operations departments must revise work schedules immediately. HR needs to update attendance policies and ensure compliance with reduced hours."
+    - paragraph
+      - StaticText "RECOMMENDED ACTIONS"
+    - StaticText "Revise work schedules and shift patterns to comply with 45-hour workweek"
+    - StaticText "Update attendance tracking systems to monitor compliance with new hours"
+    - StaticText "Train managers on scheduling within the new hour limits"
+    - heading "5. Provident Fund" [level=4, ref=e23]
+    - StaticText "Within 30 days"
+    - StaticText "Low"
+    - paragraph
+      - StaticText "EXPLANATION"
+    - paragraph
+      - StaticText "No substantive change to Provident Fund contribution rates or management, only section numbering has been modified."
+    - paragraph
+      - StaticText "BUSINESS IMPACT"
+    - paragraph
+      - StaticText "Minimal operational impact, but HR and Payroll should verify section numbering in internal documents."
+    - paragraph
+      - StaticText "RECOMMENDED ACTIONS"
+    - StaticText "Update internal policy documents to reflect new section numbering"
+    - StaticText "Verify that payroll systems are using correct section references"
+    - heading "6. Employee State Insurance" [level=4, ref=e24]
+    - StaticText "Within 30 days"
+    - StaticText "Medium"
+    - paragraph
+      - StaticText "EXPLANATION"
+    - paragraph
+      - StaticText "ESI coverage threshold has increased from Rs 21,000 to Rs 25,000 per month, while employer contribution rate decreased from 4.75% to 3.75%."
+    - paragraph
+      - StaticText "BUSINESS IMPACT"
+    - paragraph
+      - StaticText "Payroll systems must be updated to reflect new contribution rates and coverage thresholds. HR needs to identify employees who will now be covered by ESI."
+    - paragraph
+      - StaticText "RECOMMENDED ACTIONS"
+    - StaticText "Update payroll system with new ESI contribution rate of 3.75%"
+    - StaticText "Identify employees earning between Rs 21,000-25,000 who will now be covered by ESI"
+    - StaticText "Adjust budget projections based on reduced ESI costs"
+    - heading "1. Minimum Wage" [level=4, ref=e25]
+    - StaticText "Within 30 days"
+    - StaticText "High"
+    - paragraph
+      - StaticText "EXPLANATION"
+    - paragraph
+      - StaticText "Minimum wage has increased from Rs 12,000 to Rs 13,500 per month, effective April 1, 2025."
+    - paragraph
+      - StaticText "BUSINESS IMPACT"
+    - paragraph
+      - StaticText "Payroll budgets must be revised for the effective date. Employment contracts referencing minimum wage rates need amendment."
+    - paragraph
+      - StaticText "RECOMMENDED ACTIONS"
+    - StaticText "Update payroll system with new minimum wage effective April 1, 2025"
+    - StaticText "Review and adjust salary structures for minimum wage employees"
+    - StaticText "Amend employment contracts referencing the old wage rate"
+    - StaticText "Notify finance department of increased payroll costs"
+    - heading "4. Leave Policy" [level=4, ref=e26]
+    - StaticText "Within 30 days"
+    - StaticText "Medium"
+    - paragraph
+      - StaticText "EXPLANATION"
+    - paragraph
+      - StaticText "Annual leave has increased from 15 to 20 days per year, with mandatory sick leave of 12 days now required."
+    - paragraph
+      - StaticText "BUSINESS IMPACT"
+    - paragraph
+      - StaticText "HR must update leave policies and systems. Operations departments need to adjust staffing plans to accommodate increased leave entitlements."
+    - paragraph
+      - StaticText "RECOMMENDED ACTIONS"
+    - StaticText "Update HRIS with new leave entitlements (20 days annual, 12 days sick)"
+    - StaticText "Revise employee handbook to reflect updated leave policy"
+    - StaticText "Train managers on managing increased leave requests"
+    - StaticText "Adjust staffing models to accommodate additional leave days"
+    - heading "3. Overtime Compensation" [level=4, ref=e27]
+    - StaticText "Immediate"
+    - StaticText "High"
+    - paragraph
+      - StaticText "EXPLANATION"
+    - paragraph
+      - StaticText "New section establishing overtime compensation at twice the regular rate for hours exceeding 9 per day."
+    - paragraph
+      - StaticText "BUSINESS IMPACT"
+    - paragraph
+      - StaticText "Payroll systems must be updated to calculate overtime at the new rate. Managers need training on proper overtime authorization procedures."
+    - paragraph
+      - StaticText "RECOMMENDED ACTIONS"
+    - StaticText "Update payroll system to calculate overtime at twice the regular rate"
+    - StaticText "Develop overtime authorization and tracking procedures"
+    - StaticText "Train managers on proper overtime approval processes"
+    - StaticText "Update employee handbook with new overtime policy"
+  - sectionfooter
+    - StaticText "AI Labour Law Change Analyzer"
+    - StaticText "Version "
+    - StaticText "4.0"
+- heading "Upload Documents" [level=2, ref=e5]
+- generic [ref=e6] clickable [cursor:pointer, onclick]
+  - button "Upload Upload Old Labour Law" [ref=e29]: No file chosen
+  - paragraph
+    - StaticText "File Uploaded"
+  - paragraph
+    - StaticText "old_law.pdf"
+  - paragraph
+    - StaticText "1.9 KB"
+  - button "Remove" [ref=e30]
+- generic [ref=e7] clickable [cursor:pointer, onclick]
+  - button "Upload Upload New Labour Law" [ref=e31]: No file chosen
+  - paragraph
+    - StaticText "File Uploaded"
+  - paragraph
+    - StaticText "new_law.pdf"
+  - paragraph
+    - StaticText "2.0 KB"
+  - button "Remove" [ref=e32]
+- generic [ref=e8] clickable [onclick]
+  - button "Analyze Changes" [ref=e33]
+- button "New Analysis" [ref=e9]
+- heading "Extraction Results" [level=2, ref=e10]
+- generic
+  - generic [ref=e34] clickable [cursor:pointer, onclick]
+    - heading "Old Labour Law" [level=3, ref=e37]
+    - paragraph
+      - StaticText "old_law.pdf"
+    - StaticText "Extracted"
+  - StaticText "1"
+  - StaticText "Pages"
+  - StaticText "666"
+  - StaticText "Characters"
+  - StaticText "OK"
+  - StaticText "Status"
+  - StaticText "Text Preview"
+  - StaticText "First "
+  - StaticText "1,000"
+  - StaticText " characters"
+  - StaticText "1. Minimum Wage\nMinimum wage is Rs 12,000 per month for all workers.\nThis applies to all establishments covered under the Act.\n2. Working Hours\nStandard working hours shall not exceed 48 hours per week.\nNo worker shall be required to work more than 9 hours per day.\n3. Leave Policy\nAll employees are entitled to 15 days of annual leave.\nUnused leave may be carried forward to the next year.\n4. Provident Fund\nBoth employer and employee shall contribute 12% of basic salary.\nThe fund shall be managed by the Regional PF Commissioner.\n5. Employee State Insurance\nAll employees earning below Rs 21,000 per month are covered.\nThe employer contribution is 4.75% of wages."
+- generic
+  - generic [ref=e35] clickable [cursor:pointer, onclick]
+    - heading "New Labour Law" [level=3, ref=e38]
+    - paragraph
+      - StaticText "new_law.pdf"
+    - StaticText "Extracted"
+  - StaticText "1"
+  - StaticText "Pages"
+  - StaticText "921"
+  - StaticText "Characters"
+  - StaticText "OK"
+  - StaticText "Status"
+  - StaticText "Text Preview"
+  - StaticText "First "
+  - StaticText "1,000"
+  - StaticText " characters"
+  - StaticText "1. Minimum Wage\nMinimum wage is Rs 13,500 per month for all workers.\nThis applies to all establishments covered under the Act.\nThe revision shall take effect from April 1, 2025.\n2. Working Hours\nStandard working hours shall not exceed 45 hours per week.\nNo worker shall be required to work more than 9 hours per day.\n3. Overtime Compensation\nOvertime shall be compensated at twice the regular rate of pay.\nOvertime is applicable when working hours exceed 9 hours per day.\n4. Leave Policy\nAll employees are entitled to 20 days of annual leave.\nUnused leave may be carried forward to the next year.\nSick leave of 12 days per year is now mandatory.\n5. Provident Fund\nBoth employer and employee shall contribute 12% of basic salary.\nThe fund shall be managed by the Regional PF Commissioner.\n6. Employee State Insurance\nAll employees earning below Rs 25,000 per month are covered.\nThe employer contribution is 3.75% of wages."
+- heading "Comparison Results" [level=2, ref=e11]
+- button "Export JSON" [ref=e12]
+- StaticText "1"
+- StaticText "Added Sections"
+- StaticText "0"
+- StaticText "Removed Sections"
+- StaticText "5"
+- StaticText "Modified Sections"
+- StaticText "0"
+- StaticText "Unchanged Sections"
+- textbox "Search sections... (e.g. Minimum Wage, Overtime, Leave, PF, ESI)" [ref=e36]
+- button "All 6" [ref=e13]
+  - StaticText "All"
+  - StaticText "6"
+- button "Added 1" [ref=e14]
+  - StaticText "Added"
+  - StaticText "1"
+- button "Removed 0" [ref=e15]
+  - StaticText "Removed"
+  - StaticText "0"
+- button "Modified 5" [ref=e16]
+  - StaticText "Modified"
+  - StaticText "5"
+- heading "AI Compliance Analysis" [level=2, ref=e17]
+- heading "Executive Summary" [level=3, ref=e18]
+- StaticText "High"
+- StaticText " Risk"
+- paragraph
+  - StaticText "The amendments introduce significant changes to working hours, minimum wage, employee benefits, and overtime compensation. These changes will require immediate adjustments to payroll systems, employment contracts, and HR policies. The most impactful changes include reduced weekly working hours, increased minimum wage, expanded leave entitlements, and mandatory overtime provisions."
+- heading "Affected Departments" [level=3, ref=e19]
+- StaticText "HR"
+- StaticText "Payroll"
+- StaticText "Legal"
+- StaticText "Finance"
+- StaticText "Operations"
+- heading "Compliance Checklist" [level=3, ref=e20]
+- list
+  - listitem [level=1]
+    - StaticText "Update payroll system with new working hours (45 hours/week)"
+  - listitem [level=1]
+    - StaticText "Implement new minimum wage of Rs 13,500 effective April 1, 2025"
+  - listitem [level=1]
+    - StaticText "Update ESI contribution rate to 3.75% and coverage to Rs 25,000"
+  - listitem [level=1]
+    - StaticText "Add overtime compensation calculation (2x rate) to payroll system"
+  - listitem [level=1]
+    - StaticText "Update leave policy in HRIS (20 days annual, 12 days sick)"
+  - listitem [level=1]
+    - StaticText "Revise employee handbook with all new provisions"
+  - listitem [level=1]
+    - StaticText "Train managers on new working hours, overtime, and leave policies"
+  - listitem [level=1]
+    - StaticText "Review and update employment contracts to reference new terms"
+  - listitem [level=1]
+    - StaticText "Conduct compliance audit of all changes before implementation"
+  - listitem [level=1]
+    - StaticText "Notify employees of policy changes through official communication"
+- heading "Change-by-Change Analysis" [level=3, ref=e21]
+- heading "2. Working Hours" [level=4, ref=e22]
+- StaticText "Immediate"
+- StaticText "High"
+- paragraph
+  - StaticText "EXPLANATION"
+- paragraph
+  - StaticText "Standard working hours have been reduced from 48 to 45 hours per week, maintaining the 9-hour daily maximum."
+- paragraph
+  - StaticText "BUSINESS IMPACT"
+- paragraph
+  - StaticText "Operations departments must revise work schedules immediately. HR needs to update attendance policies and ensure compliance with reduced hours."
+- paragraph
+  - StaticText "RECOMMENDED ACTIONS"
+- StaticText "Revise work schedules and shift patterns to comply with 45-hour workweek"
+- StaticText "Update attendance tracking systems to monitor compliance with new hours"
+- StaticText "Train managers on scheduling within the new hour limits"
+- heading "5. Provident Fund" [level=4, ref=e23]
+- StaticText "Within 30 days"
+- StaticText "Low"
+- paragraph
+  - StaticText "EXPLANATION"
+- paragraph
+  - StaticText "No substantive change to Provident Fund contribution rates or management, only section numbering has been modified."
+- paragraph
+  - StaticText "BUSINESS IMPACT"
+- paragraph
+  - StaticText "Minimal operational impact, but HR and Payroll should verify section numbering in internal documents."
+- paragraph
+  - StaticText "RECOMMENDED ACTIONS"
+- StaticText "Update internal policy documents to reflect new section numbering"
+- StaticText "Verify that payroll systems are using correct section references"
+- heading "6. Employee State Insurance" [level=4, ref=e24]
+- StaticText "Within 30 days"
+- StaticText "Medium"
+- paragraph
+  - StaticText "EXPLANATION"
+- paragraph
+  - StaticText "ESI coverage threshold has increased from Rs 21,000 to Rs 25,000 per month, while employer contribution rate decreased from 4.75% to 3.75%."
+- paragraph
+  - StaticText "BUSINESS IMPACT"
+- paragraph
+  - StaticText "Payroll systems must be updated to reflect new contribution rates and coverage thresholds. HR needs to identify employees who will now be covered by ESI."
+- paragraph
+  - StaticText "RECOMMENDED ACTIONS"
+- StaticText "Update payroll system with new ESI contribution rate of 3.75%"
+- StaticText "Identify employees earning between Rs 21,000-25,000 who will now be covered by ESI"
+- StaticText "Adjust budget projections based on reduced ESI costs"
+- heading "1. Minimum Wage" [level=4, ref=e25]
+- StaticText "Within 30 days"
+- StaticText "High"
+- paragraph
+  - StaticText "EXPLANATION"
+- paragraph
+  - StaticText "Minimum wage has increased from Rs 12,000 to Rs 13,500 per month, effective April 1, 2025."
+- paragraph
+  - StaticText "BUSINESS IMPACT"
+- paragraph
+  - StaticText "Payroll budgets must be revised for the effective date. Employment contracts referencing minimum wage rates need amendment."
+- paragraph
+  - StaticText "RECOMMENDED ACTIONS"
+- StaticText "Update payroll system with new minimum wage effective April 1, 2025"
+- StaticText "Review and adjust salary structures for minimum wage employees"
+- StaticText "Amend employment contracts referencing the old wage rate"
+- StaticText "Notify finance department of increased payroll costs"
+- heading "4. Leave Policy" [level=4, ref=e26]
+- StaticText "Within 30 days"
+- StaticText "Medium"
+- paragraph
+  - StaticText "EXPLANATION"
+- paragraph
+  - StaticText "Annual leave has increased from 15 to 20 days per year, with mandatory sick leave of 12 days now required."
+- paragraph
+  - StaticText "BUSINESS IMPACT"
+- paragraph
+  - StaticText "HR must update leave policies and systems. Operations departments need to adjust staffing plans to accommodate increased leave entitlements."
+- paragraph
+  - StaticText "RECOMMENDED ACTIONS"
+- StaticText "Update HRIS with new leave entitlements (20 days annual, 12 days sick)"
+- StaticText "Revise employee handbook to reflect updated leave policy"
+- StaticText "Train managers on managing increased leave requests"
+- StaticText "Adjust staffing models to accommodate additional leave days"
+- heading "3. Overtime Compensation" [level=4, ref=e27]
+- StaticText "Immediate"
+- StaticText "High"
+- paragraph
+  - StaticText "EXPLANATION"
+- paragraph
+  - StaticText "New section establishing overtime compensation at twice the regular rate for hours exceeding 9 per day."
+- paragraph
+  - StaticText "BUSINESS IMPACT"
+- paragraph
+  - StaticText "Payroll systems must be updated to calculate overtime at the new rate. Managers need training on proper overtime authorization procedures."
+- paragraph
+  - StaticText "RECOMMENDED ACTIONS"
+- StaticText "Update payroll system to calculate overtime at twice the regular rate"
+- StaticText "Develop overtime authorization and tracking procedures"
+- StaticText "Train managers on proper overtime approval processes"
+- StaticText "Update employee handbook with new overtime policy"
+- StaticText "AI Labour Law Change Analyzer"
+- StaticText "Version "
+- StaticText "4.0"
+- StaticText "AI-Powered Analysis"
+- heading "AI Labour Law Change Analyzer" [level=1, ref=e28]
+  - StaticText "AI Labour Law"
+  - LineBreak "\n"
+  - StaticText "Change Analyzer"
+- paragraph
+  - StaticText "Automatically compare labour law documents, detect amendments, and generate compliance summaries using AI."
+- paragraph
+  - StaticText "File Uploaded"
+- paragraph
+  - StaticText "old_law.pdf"
+- paragraph
+  - StaticText "1.9 KB"
+- button "Remove" [ref=e30]
+- paragraph
+  - StaticText "File Uploaded"
+- paragraph
+  - StaticText "new_law.pdf"
+- paragraph
+  - StaticText "2.0 KB"
+- button "Remove" [ref=e32]
+- StaticText "1"
+- StaticText "Pages"
+- StaticText "666"
+- StaticText "Characters"
+- StaticText "OK"
+- StaticText "Status"
+- StaticText "Text Preview"
+- StaticText "First "
+- StaticText "1,000"
+- StaticText " characters"
+- StaticText "1. Minimum Wage\nMinimum wage is Rs 12,000 per month for all workers.\nThis applies to all establishments covered under the Act.\n2. Working Hours\nStandard working hours shall not exceed 48 hours per week.\nNo worker shall be required to work more than 9 hours per day.\n3. Leave Policy\nAll employees are entitled to 15 days of annual leave.\nUnused leave may be carried forward to the next year.\n4. Provident Fund\nBoth employer and employee shall contribute 12% of basic salary.\nThe fund shall be managed by the Regional PF Commissioner.\n5. Employee State Insurance\nAll employees earning below Rs 21,000 per month are covered.\nThe employer contribution is 4.75% of wages."
+- StaticText "1"
+- StaticText "Pages"
+- StaticText "921"
+- StaticText "Characters"
+- StaticText "OK"
+- StaticText "Status"
+- StaticText "Text Preview"
+- StaticText "First "
+- StaticText "1,000"
+- StaticText " characters"
+- StaticText "1. Minimum Wage\nMinimum wage is Rs 13,500 per month for all workers.\nThis applies to all establishments covered under the Act.\nThe revision shall take effect from April 1, 2025.\n2. Working Hours\nStandard working hours shall not exceed 45 hours per week.\nNo worker shall be required to work more than 9 hours per day.\n3. Overtime Compensation\nOvertime shall be compensated at twice the regular rate of pay.\nOvertime is applicable when working hours exceed 9 hours per day.\n4. Leave Policy\nAll employees are entitled to 20 days of annual leave.\nUnused leave may be carried forward to the next year.\nSick leave of 12 days per year is now mandatory.\n5. Provident Fund\nBoth employer and employee shall contribute 12% of basic salary.\nThe fund shall be managed by the Regional PF Commissioner.\n6. Employee State Insurance\nAll employees earning below Rs 25,000 per month are covered.\nThe employer contribution is 3.75% of wages."
+- StaticText "6"
+- StaticText "1"
+- StaticText "0"
+- StaticText "5"
+- generic
+  - generic [ref=e39] clickable [cursor:pointer, onclick]
+    - paragraph
+      - StaticText "2. Working Hours"
+    - StaticText "Modified"
+  - StaticText "Old Text"
+  - StaticText "2. Working Hours\nStandard working hours shall not exceed 48 hours per week.\nNo worker shall be required to work more than 9 hours per day."
+  - StaticText "New Text"
+  - StaticText "2. Working Hours\nStandard working hours shall not exceed 45 hours per week.\nNo worker shall be required to work more than 9 hours per day."
+- generic
+  - generic [ref=e40] clickable [cursor:pointer, onclick]
+    - paragraph
+      - StaticText "5. Provident Fund"
+    - StaticText "Modified"
+  - StaticText "Old Text"
+  - StaticText "4. Provident Fund\nBoth employer and employee shall contribute 12% of basic salary.\nThe fund shall be managed by the Regional PF Commissioner."
+  - StaticText "New Text"
+  - StaticText "5. Provident Fund\nBoth employer and employee shall contribute 12% of basic salary.\nThe fund shall be managed by the Regional PF Commissioner."
+- generic
+  - generic [ref=e41] clickable [cursor:pointer, onclick]
+    - paragraph
+      - StaticText "6. Employee State Insurance"
+    - StaticText "Modified"
+  - StaticText "Old Text"
+  - StaticText "5. Employee State Insurance\nAll employees earning below Rs 21,000 per month are covered.\nThe employer contribution is 4.75% of wages."
+  - StaticText "New Text"
+  - StaticText "6. Employee State Insurance\nAll employees earning below Rs 25,000 per month are covered.\nThe employer contribution is 3.75% of wages."
+- generic
+  - generic [ref=e42] clickable [cursor:pointer, onclick]
+    - paragraph
+      - StaticText "1. Minimum Wage"
+    - StaticText "Modified"
+  - StaticText "Old Text"
+  - StaticText "1. Minimum Wage\nMinimum wage is Rs 12,000 per month for all workers.\nThis applies to all establishments covered under the Act."
+  - StaticText "New Text"
+  - StaticText "1. Minimum Wage\nMinimum wage is Rs 13,500 per month for all workers.\nThis applies to all establishments covered under the Act.\nThe revision shall take effect from April 1, 2025."
+- generic
+  - generic [ref=e43] clickable [cursor:pointer, onclick]
+    - paragraph
+      - StaticText "4. Leave Policy"
+    - StaticText "Modified"
+  - StaticText "Old Text"
+  - StaticText "3. Leave Policy\nAll employees are entitled to 15 days of annual leave.\nUnused leave may be carried forward to the next year."
+  - StaticText "New Text"
+  - StaticText "4. Leave Policy\nAll employees are entitled to 20 days of annual leave.\nUnused leave may be carried forward to the next year.\nSick leave of 12 days per year is now mandatory."
+- generic
+  - generic [ref=e44] clickable [cursor:pointer, onclick]
+    - paragraph
+      - StaticText "3. Overtime Compensation"
+    - StaticText "Added"
+  - StaticText "New Text"
+  - StaticText "3. Overtime Compensation\nOvertime shall be compensated at twice the regular rate of pay.\nOvertime is applicable when working hours exceed 9 hours per day."
+- heading "Old Labour Law" [level=3, ref=e37]
+- paragraph
+  - StaticText "old_law.pdf"
+- StaticText "Extracted"
+- heading "New Labour Law" [level=3, ref=e38]
+- paragraph
+  - StaticText "new_law.pdf"
+- StaticText "Extracted"
+- StaticText "Old Text"
+- StaticText "2. Working Hours\nStandard working hours shall not exceed 48 hours per week.\nNo worker shall be required to work more than 9 hours per day."
+- StaticText "New Text"
+- StaticText "2. Working Hours\nStandard working hours shall not exceed 45 hours per week.\nNo worker shall be required to work more than 9 hours per day."
+- StaticText "Old Text"
+- StaticText "4. Provident Fund\nBoth employer and employee shall contribute 12% of basic salary.\nThe fund shall be managed by the Regional PF Commissioner."
+- StaticText "New Text"
+- StaticText "5. Provident Fund\nBoth employer and employee shall contribute 12% of basic salary.\nThe fund shall be managed by the Regional PF Commissioner."
+- StaticText "Old Text"
+- StaticText "5. Employee State Insurance\nAll employees earning below Rs 21,000 per month are covered.\nThe employer contribution is 4.75% of wages."
+- StaticText "New Text"
+- StaticText "6. Employee State Insurance\nAll employees earning below Rs 25,000 per month are covered.\nThe employer contribution is 3.75% of wages."
+- StaticText "Old Text"
+- StaticText "1. Minimum Wage\nMinimum wage is Rs 12,000 per month for all workers.\nThis applies to all establishments covered under the Act."
+- StaticText "New Text"
+- StaticText "1. Minimum Wage\nMinimum wage is Rs 13,500 per month for all workers.\nThis applies to all establishments covered under the Act.\nThe revision shall take effect from April 1, 2025."
+- StaticText "Old Text"
+- StaticText "3. Leave Policy\nAll employees are entitled to 15 days of annual leave.\nUnused leave may be carried forward to the next year."
+- StaticText "New Text"
+- StaticText "4. Leave Policy\nAll employees are entitled to 20 days of annual leave.\nUnused leave may be carried forward to the next year.\nSick leave of 12 days per year is now mandatory."
+- StaticText "New Text"
+- StaticText "3. Overtime Compensation\nOvertime shall be compensated at twice the regular rate of pay.\nOvertime is applicable when working hours exceed 9 hours per day."
+- StaticText "Update payroll system with new working hours (45 hours/week)"
+- StaticText "Implement new minimum wage of Rs 13,500 effective April 1, 2025"
+- StaticText "Update ESI contribution rate to 3.75% and coverage to Rs 25,000"
+- StaticText "Add overtime compensation calculation (2x rate) to payroll system"
+- StaticText "Update leave policy in HRIS (20 days annual, 12 days sick)"
+- StaticText "Revise employee handbook with all new provisions"
+- StaticText "Train managers on new working hours, overtime, and leave policies"
+- StaticText "Review and update employment contracts to reference new terms"
+- StaticText "Conduct compliance audit of all changes before implementation"
+- StaticText "Notify employees of policy changes through official communication"
+- paragraph
+  - StaticText "2. Working Hours"
+- StaticText "Modified"
+- paragraph
+  - StaticText "5. Provident Fund"
+- StaticText "Modified"
+- paragraph
+  - StaticText "6. Employee State Insurance"
+- StaticText "Modified"
+- paragraph
+  - StaticText "1. Minimum Wage"
+- StaticText "Modified"
+- paragraph
+  - StaticText "4. Leave Policy"
+- StaticText "Modified"
+- paragraph
+  - StaticText "3. Overtime Compensation"
+- StaticText "Added"

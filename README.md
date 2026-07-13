@@ -6,7 +6,7 @@
 
 ## Overview
 
-The **AI Labour Law Change Analyzer** is a web application designed to help legal professionals, HR teams, and compliance officers quickly understand what has changed between two versions of a labour law document. It uses a three-stage comparison engine to detect additions, removals, and modifications — and will soon leverage AI for semantic analysis.
+The **AI Labour Law Change Analyzer** is a web application designed to help legal professionals, HR teams, and compliance officers quickly understand what has changed between two versions of a labour law document. It uses a three-stage comparison engine to detect additions, removals, and modifications, then leverages GLM AI for compliance analysis with risk assessment, urgency classification, and actionable recommendations.
 
 ## Features
 
@@ -19,8 +19,13 @@ The **AI Labour Law Change Analyzer** is a web application designed to help lega
 | **Comparison Summary** | Visual summary of change counts (Added, Removed, Modified, Unchanged) | ✅ Phase 3 |
 | **Search & Filter** | Search and filter comparison results by section name or change type | ✅ Phase 3 |
 | **JSON Export** | Download comparison results as structured JSON | ✅ Phase 3 |
-| **AI Comparison** | AI-powered semantic comparison using LLM | 🔜 Phase 4 |
-| **Impact Analysis** | Classify changes by severity (Critical / Moderate / Low) | 🔜 Phase 4 |
+| **AI Compliance Analysis** | GLM-powered analysis of every detected change | ✅ Phase 4 |
+| **Executive Summary** | AI-generated overview with overall risk level | ✅ Phase 4 |
+| **Risk Assessment** | High/Medium/Low risk classification with reasoning | ✅ Phase 4 |
+| **Urgency Classification** | Immediate / Within 30 days / Future prioritization | ✅ Phase 4 |
+| **Business Impact** | Department-level impact analysis (HR, Payroll, Legal, etc.) | ✅ Phase 4 |
+| **Recommended Actions** | Specific, actionable compliance recommendations | ✅ Phase 4 |
+| **Compliance Checklist** | Generated actionable compliance checklist | ✅ Phase 4 |
 | **Compliance Report** | Generate detailed compliance summary reports | 🔜 Phase 5 |
 | **Report Export** | Export reports as PDF, HTML, or Markdown | 🔜 Phase 5 |
 
@@ -40,8 +45,10 @@ The **AI Labour Law Change Analyzer** is a web application designed to help lega
 - **Comparison Engine**: difflib (Python standard library)
 - **Data Validation**: Pydantic v2
 
-### AI (Future)
+### AI
 - **Model**: GLM (via z-ai-web-dev-sdk)
+- **SDK**: z-ai-web-dev-sdk (Node.js, server-side only)
+- **CLI**: z-ai (for Python backend subprocess calls)
 
 ### Database (Future)
 - **ORM**: Prisma
@@ -57,81 +64,58 @@ The **AI Labour Law Change Analyzer** is a web application designed to help lega
 └─────────────┘      └──────────────────┘      └─────────────────┘
        │                     │
        │                     │      ┌─────────────────┐
-       └────────────────────▶│─────▶│  Python Compare │
-                             │      │  (difflib)      │
+       ├────────────────────▶│─────▶│  Python Compare │
+       │                     │      │  (difflib)      │
+       │                     │      └─────────────────┘
+       │                     │
+       │                     │      ┌─────────────────┐
+       └────────────────────▶│─────▶│  GLM AI         │
+                             │      │  (z-ai-web-dev- │
+                             │      │   sdk)          │
                              │      └─────────────────┘
                              │
                       /api/compare
+                      /api/analyze
 ```
 
 **Data Flow:**
 1. Frontend uploads PDFs via multipart form data
 2. Next.js API route (`/api/extract`) receives the files
-3. API route saves files to `data/uploads/`
-4. API route calls Python `utils/pdf_reader.py` as a subprocess
-5. Python extracts text using pdfplumber and returns JSON
-6. Frontend automatically sends extracted texts to `/api/compare`
-7. Next.js API route calls Python `utils/comparer.py` as a subprocess
-8. Python compares documents using difflib and returns structured JSON
-9. Frontend displays comparison summary, searchable change cards, and export options
+3. API route calls Python `utils/pdf_reader.py` as a subprocess
+4. Python extracts text using pdfplumber and returns JSON
+5. Frontend automatically sends extracted texts to `/api/compare`
+6. Next.js API route calls Python `utils/comparer.py` as a subprocess
+7. Python compares documents using difflib and returns structured JSON
+8. Frontend automatically sends comparison JSON to `/api/analyze`
+9. Next.js API route calls GLM via z-ai-web-dev-sdk (server-side)
+10. GLM analyzes each change and returns compliance insights
+11. Frontend displays AI analysis with risk badges, checklist, and recommendations
 
-**Alternative:** The FastAPI backend (`backend/`) can also be run as a standalone service on port 3001. See [Backend Setup](#backend-setup).
+## AI Workflow
 
-## Comparison Engine
+### How AI Analysis Works
 
-### Algorithm
+1. **Input**: Only the comparison JSON is sent to GLM — never the full PDF text
+2. **Prompt**: Uses a carefully engineered prompt template (`prompts/labour_analysis_prompt.txt`)
+3. **Processing**: GLM analyzes each detected change and generates:
+   - Plain English explanation of what changed
+   - Business impact assessment (which departments are affected)
+   - Risk level (High / Medium / Low) with reasoning
+   - Urgency classification (Immediate / Within 30 days / Future)
+   - Specific recommended actions
+4. **Output**: Structured JSON with overall summary and per-change analysis
+5. **Validation**: Response is validated and parsed before returning to frontend
 
-The comparison engine (`utils/comparer.py`) uses a three-stage approach:
+### Security
+- API keys are handled internally by z-ai-web-dev-sdk — never exposed in code
+- No secrets are hardcoded — SDK manages authentication automatically
+- GLM only receives comparison data, never raw PDF content
 
-#### Stage 1: Section Splitting
-Documents are split into logical sections using:
-- **Heading detection**: Numbered sections (1., 1.1., etc.), chapters, articles, rules, schedules
-- **ALL CAPS headings**: Common in legal documents
-- **Markdown headings**: # Title, ## Title
-- **Fallback**: Paragraph-based splitting by blank lines if no headings are found
-
-#### Stage 2: Text Normalization
-- Collapse multiple spaces into single spaces (within lines)
-- Collapse multiple blank lines into single blank lines
-- Strip leading/trailing whitespace from each line
-- Preserve punctuation, case, and document structure
-
-#### Stage 3: Change Detection (difflib)
-- Uses `difflib.SequenceMatcher` to compute similarity between sections
-- **Greedy matching**: Assigns the most similar section pairs first
-- **Combined similarity**: 40% title weight + 60% content weight
-- **Classification**:
-  - Matched sections with identical content → **Unchanged**
-  - Matched sections with different content → **Modified**
-  - Sections only in old document → **Removed**
-  - Sections only in new document → **Added**
-
-### JSON Structure
-
-```json
-{
-  "summary": {
-    "added": 5,
-    "removed": 2,
-    "modified": 8,
-    "unchanged": 30
-  },
-  "changes": [
-    {
-      "type": "Modified",
-      "section": "Minimum Wage",
-      "old_text": "Minimum wage is ₹12,000",
-      "new_text": "Minimum wage is ₹13,500"
-    },
-    {
-      "type": "Added",
-      "section": "Overtime Compensation",
-      "old_text": "",
-      "new_text": "Overtime shall be compensated at twice the regular rate."
-    }
-  ]
-}
-```
+### Graceful Degradation
+If GLM is unavailable, the application continues to work:
+- Document comparison remains fully functional
+- A clear message indicates AI analysis is unavailable
+- Users can still search, filter, and export comparison results
 
 ## API Endpoints
 
@@ -170,19 +154,85 @@ Compare extracted texts from both documents.
 }
 ```
 
+### POST /analyze
+AI-powered compliance analysis of detected changes.
+
+**Request**: The comparison results (summary + changes only — never full PDF text).
+```json
+{
+  "summary": { "added": 5, "removed": 2, "modified": 8, "unchanged": 30 },
+  "changes": [ { "type": "Modified", "section": "Minimum Wage", "old_text": "...", "new_text": "..." } ]
+}
+```
+
+**Response**:
+```json
+{
+  "success": true,
+  "overall_summary": "The amendments introduce significant changes...",
+  "overall_risk": "High",
+  "affected_departments": ["HR", "Payroll", "Legal"],
+  "changes": [
+    {
+      "section": "Minimum Wage",
+      "explanation": "The statutory minimum wage has increased...",
+      "impact": "Payroll budgets must be revised immediately...",
+      "risk": "High",
+      "urgency": "Immediate",
+      "recommended_actions": [
+        "Update payroll system with new minimum wage",
+        "Review and adjust salary structures"
+      ]
+    }
+  ],
+  "compliance_checklist": [
+    "Review amendment",
+    "Update salary structure",
+    "Inform payroll"
+  ]
+}
+```
+
+## Comparison Engine
+
+### Algorithm
+
+The comparison engine (`utils/comparer.py`) uses a three-stage approach:
+
+#### Stage 1: Section Splitting
+Documents are split into logical sections using:
+- **Heading detection**: Numbered sections (1., 1.1., etc.), chapters, articles, rules, schedules
+- **ALL CAPS headings**: Common in legal documents
+- **Markdown headings**: # Title, ## Title
+- **Fallback**: Paragraph-based splitting by blank lines if no headings are found
+
+#### Stage 2: Text Normalization
+- Collapse multiple spaces into single spaces (within lines)
+- Collapse multiple blank lines into single blank lines
+- Strip leading/trailing whitespace from each line
+- Preserve punctuation, case, and document structure
+
+#### Stage 3: Change Detection (difflib)
+- Uses `difflib.SequenceMatcher` to compute similarity between sections
+- **Greedy matching**: Assigns the most similar section pairs first
+- **Combined similarity**: 40% title weight + 60% content weight
+- **Classification**: Added, Removed, Modified, Unchanged
+
 ## Project Structure
 
 ```
 ├── src/
 │   ├── app/
-│   │   ├── page.tsx              # Main homepage with upload, extraction, & comparison UI
+│   │   ├── page.tsx              # Main homepage with upload, comparison, & AI analysis UI
 │   │   ├── layout.tsx            # Root layout with metadata
 │   │   ├── globals.css           # Global styles
 │   │   └── api/
 │   │       ├── extract/
 │   │       │   └── route.ts      # PDF upload & extraction API endpoint
-│   │       └── compare/
-│   │           └── route.ts      # Document comparison API endpoint
+│   │       ├── compare/
+│   │       │   └── route.ts      # Document comparison API endpoint
+│   │       └── analyze/
+│   │           └── route.ts      # AI compliance analysis API endpoint (GLM)
 │   ├── components/ui/            # shadcn/ui components
 │   ├── hooks/                    # Custom React hooks
 │   └── lib/                      # Utility functions
@@ -192,11 +242,13 @@ Compare extracted texts from both documents.
 │   ├── config.py                 # Backend configuration & paths
 │   ├── requirements.txt          # Python dependencies
 │   ├── routes/
-│   │   ├── upload.py             # Upload endpoint (standalone mode)
-│   │   └── compare.py            # Compare endpoint (standalone mode)
+│   │   ├── upload.py             # Upload endpoint
+│   │   ├── compare.py            # Compare endpoint
+│   │   └── analyze.py            # AI analyze endpoint
 │   ├── services/
 │   │   ├── pdf_service.py        # PDF processing service
-│   │   └── comparison_service.py # Document comparison service
+│   │   ├── comparison_service.py # Document comparison service
+│   │   └── glm_service.py        # GLM AI compliance analysis service
 │   ├── models/
 │   │   └── __init__.py           # Pydantic data models
 │   └── .venv/                    # Python virtual environment
@@ -212,7 +264,7 @@ Compare extracted texts from both documents.
 │   └── helper.py                 # Common helper functions
 │
 ├── prompts/
-│   └── labour_analysis_prompt.txt  # AI analysis prompt template
+│   └── labour_analysis_prompt.txt  # AI analysis prompt template for GLM
 │
 ├── mini-services/
 │   └── labour-law-api/           # Bun wrapper for FastAPI backend
@@ -220,6 +272,12 @@ Compare extracted texts from both documents.
 ├── assets/                       # Brand assets & screenshots
 └── public/                       # Static assets
 ```
+
+## Environment Variables
+
+The z-ai-web-dev-sdk handles API key management internally. No environment variables need to be configured for GLM access — the SDK manages authentication automatically.
+
+For the optional standalone FastAPI backend, the `z-ai` CLI tool must be available in the system PATH. This is included with the z-ai-web-dev-sdk installation.
 
 ## Getting Started
 
@@ -270,9 +328,11 @@ bun run db:push
 1. **Upload Documents**: Upload the old (original) and new (amended) labour law PDFs using the drag-and-drop zones
 2. **Extract Text**: Click "Analyze Changes" — PDFs are sent to the Python backend for text extraction using pdfplumber
 3. **Compare Documents**: Extracted texts are automatically sent for comparison using the difflib engine
-4. **Review Results**: View comparison summary (Added, Removed, Modified, Unchanged counts) and expandable change cards
-5. **Search & Filter**: Search for specific sections (e.g., "Minimum Wage", "Overtime") and filter by change type
-6. **Export**: Download comparison results as structured JSON
+4. **AI Analysis**: Comparison results are automatically sent to GLM for compliance analysis
+5. **Review Results**: View AI-powered executive summary, risk assessment, change explanations, and recommendations
+6. **Compliance Checklist**: Follow the generated checklist for compliance actions
+7. **Search & Filter**: Search comparison results by section name or change type
+8. **Export**: Download comparison results as structured JSON
 
 ## Supported PDF Files
 
@@ -323,11 +383,21 @@ bun run db:push
 - [x] JSON export for comparison results
 - [x] Error handling for empty/different-length documents
 
-### 🔜 Phase 4 — AI-Powered Analysis
-- [ ] AI-powered semantic comparison using LLM
-- [ ] Impact level classification (Critical / Moderate / Low)
-- [ ] Visual change highlighting with diff view
-- [ ] Compliance impact scoring
+### ✅ Phase 4 — GLM AI Compliance Analysis
+- [x] Reusable prompt template (`prompts/labour_analysis_prompt.txt`)
+- [x] GLM service (`backend/services/glm_service.py`) via z-ai CLI
+- [x] FastAPI `/analyze` endpoint with Pydantic models
+- [x] Next.js API route (`/api/analyze`) using z-ai-web-dev-sdk
+- [x] Automatic AI analysis after comparison completes
+- [x] Executive summary with overall risk level badge
+- [x] Affected departments display
+- [x] AI compliance checklist
+- [x] Per-change analysis cards with risk badges (Red/Yellow/Green)
+- [x] Urgency badges (Immediate / Within 30 days / Future)
+- [x] Recommended actions as badges
+- [x] AI analysis loading experience (5-step animation)
+- [x] Graceful degradation when GLM is unavailable
+- [x] Security: API keys never exposed, managed by SDK
 
 ### 🔜 Phase 5 — Reporting
 - [ ] Compliance report generation using ReportLab
@@ -351,4 +421,4 @@ MIT
 
 ---
 
-*Version 3.0 — AI Labour Law Change Analyzer*
+*Version 4.0 — AI Labour Law Change Analyzer*

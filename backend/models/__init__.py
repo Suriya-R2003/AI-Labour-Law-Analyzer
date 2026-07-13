@@ -94,6 +94,55 @@ class CompareResponse(BaseModel):
     error: Optional[str] = Field(None, description="Error message if comparison failed")
 
 
+# ─── AI Analysis Models ────────────────────────────────────────────────────────────
+
+
+class AnalyzeRequest(BaseModel):
+    """Request body for the /analyze endpoint."""
+
+    summary: Optional[ComparisonSummary] = Field(
+        None, description="Comparison summary counts"
+    )
+    changes: Optional[List[ChangeEntry]] = Field(
+        None, description="List of detected changes from comparison"
+    )
+
+
+class AIChangeAnalysis(BaseModel):
+    """AI analysis for a single detected change."""
+
+    section: str = Field(..., description="Section name")
+    explanation: str = Field(..., description="Plain English explanation of the change")
+    impact: str = Field(..., description="Business impact assessment")
+    risk: str = Field(..., description="Risk level: High, Medium, or Low")
+    urgency: str = Field(..., description="Urgency: Immediate, Within 30 days, or Future")
+    recommended_actions: List[str] = Field(
+        default_factory=list, description="List of recommended actions"
+    )
+
+
+class AnalyzeResponse(BaseModel):
+    """Response for the /analyze endpoint."""
+
+    success: bool = Field(..., description="Whether the AI analysis was successful")
+    overall_summary: Optional[str] = Field(
+        None, description="Executive summary of compliance implications"
+    )
+    overall_risk: Optional[str] = Field(
+        None, description="Overall risk level: High, Medium, or Low"
+    )
+    affected_departments: Optional[List[str]] = Field(
+        None, description="List of affected departments"
+    )
+    changes: Optional[List[AIChangeAnalysis]] = Field(
+        None, description="AI analysis for each detected change"
+    )
+    compliance_checklist: Optional[List[str]] = Field(
+        None, description="Actionable compliance checklist items"
+    )
+    error: Optional[str] = Field(None, description="Error message if analysis failed")
+
+
 # ─── Error Response ───────────────────────────────────────────────────────────────
 
 

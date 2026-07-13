@@ -29,6 +29,12 @@ import {
   RefreshCw,
   Filter,
   GitCompare,
+  Brain,
+  Clock,
+  TrendingUp,
+  AlertTriangle,
+  ListChecks,
+  Building2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -46,6 +52,7 @@ import {
 
 const EXTRACT_API = '/api/extract';
 const COMPARE_API = '/api/compare';
+const ANALYZE_API = '/api/analyze';
 
 // ─── Types ────────────────────────────────────────────────────────────────────────
 
@@ -107,6 +114,27 @@ interface CompareResponse {
   error: string | null;
 }
 
+/** AI analysis for a single change */
+interface AIChangeAnalysis {
+  section: string;
+  explanation: string;
+  impact: string;
+  risk: string; // "High" | "Medium" | "Low"
+  urgency: string; // "Immediate" | "Within 30 days" | "Future"
+  recommended_actions: string[];
+}
+
+/** Matches the backend AnalyzeResponse model */
+interface AnalyzeResponse {
+  success: boolean;
+  overall_summary: string | null;
+  overall_risk: string | null;
+  affected_departments: string[] | null;
+  changes: AIChangeAnalysis[] | null;
+  compliance_checklist: string[] | null;
+  error: string | null;
+}
+
 // ─── Loading Step Configuration ───────────────────────────────────────────────────
 
 const LOADING_STEPS = [
@@ -119,6 +147,17 @@ const LOADING_STEPS = [
 
 type LoadingStepKey = (typeof LOADING_STEPS)[number]['key'];
 
+/** AI analysis loading steps */
+const AI_LOADING_STEPS = [
+  { key: 'analyzing', label: 'Analyzing legal changes...', icon: Brain },
+  { key: 'insights', label: 'Preparing compliance insights...', icon: Shield },
+  { key: 'impact', label: 'Evaluating business impact...', icon: TrendingUp },
+  { key: 'recommendations', label: 'Generating recommendations...', icon: ListChecks },
+  { key: 'completed', label: 'Completed', icon: CheckCircle2 },
+] as const;
+
+type AILoadingStepKey = (typeof AI_LOADING_STEPS)[number]['key'];
+
 /** Filter types for comparison results */
 type ChangeFilter = 'all' | 'Added' | 'Removed' | 'Modified';
 
@@ -129,16 +168,16 @@ const ACCEPTED_TYPE = 'application/pdf';
 const PREVIEW_LENGTH = 1000;
 
 const PROJECT_INFO = {
-  version: '3.0',
+  version: '4.0',
   description:
     'Automatically compare labour law documents, detect amendments, and generate compliance summaries using AI.',
   features: [
     { icon: FileText, label: 'PDF Extraction', desc: 'Read and extract text from law PDFs' },
     { icon: GitCompare, label: 'Smart Comparison', desc: 'Detect additions, removals, modifications' },
-    { icon: Shield, label: 'Compliance Reports', desc: 'Generate actionable compliance summaries' },
-    { icon: Zap, label: 'Impact Analysis', desc: 'Classify changes by severity level' },
+    { icon: Brain, label: 'AI Compliance', desc: 'GLM-powered compliance analysis' },
+    { icon: Shield, label: 'Risk Assessment', desc: 'Classify changes by risk and urgency' },
   ],
-  techStack: ['Next.js 16', 'TypeScript', 'FastAPI', 'pdfplumber', 'difflib'],
+  techStack: ['Next.js 16', 'TypeScript', 'FastAPI', 'pdfplumber', 'GLM AI'],
 };
 
 /** Change type badge color config */
@@ -165,6 +204,47 @@ const CHANGE_TYPE_CONFIG: Record<string, { bg: string; text: string; icon: typeo
   },
 };
 
+/** Risk level badge color config */
+const RISK_CONFIG: Record<string, { bg: string; text: string; border: string; icon: typeof AlertTriangle }> = {
+  High: {
+    bg: 'bg-red-100 dark:bg-red-900/40',
+    text: 'text-red-700 dark:text-red-300',
+    border: 'border-red-200 dark:border-red-800',
+    icon: AlertTriangle,
+  },
+  Medium: {
+    bg: 'bg-amber-100 dark:bg-amber-900/40',
+    text: 'text-amber-700 dark:text-amber-300',
+    border: 'border-amber-200 dark:border-amber-800',
+    icon: TrendingUp,
+  },
+  Low: {
+    bg: 'bg-emerald-100 dark:bg-emerald-900/40',
+    text: 'text-emerald-700 dark:text-emerald-300',
+    border: 'border-emerald-200 dark:border-emerald-800',
+    icon: CheckCircle2,
+  },
+};
+
+/** Urgency badge config */
+const URGENCY_CONFIG: Record<string, { bg: string; text: string; icon: typeof Clock }> = {
+  Immediate: {
+    bg: 'bg-red-100 dark:bg-red-900/40',
+    text: 'text-red-700 dark:text-red-300',
+    icon: Clock,
+  },
+  'Within 30 days': {
+    bg: 'bg-amber-100 dark:bg-amber-900/40',
+    text: 'text-amber-700 dark:text-amber-300',
+    icon: Clock,
+  },
+  Future: {
+    bg: 'bg-gray-100 dark:bg-gray-800/40',
+    text: 'text-gray-600 dark:text-gray-400',
+    icon: Clock,
+  },
+};
+
 // ─── Helpers ───────────────────────────────────────────────────────────────────────
 
 function formatFileSize(bytes: number): string {
@@ -186,6 +266,40 @@ function createLoadingSequence(
       ['validating', 600],
       ['extracting', 1200],
       ['preparing', 500],
+      ['completed', 0],
+    ];
+
+    let delay = 0;
+    for (const [step, duration] of stepDurations) {
+      delay += duration;
+      const timer = setTimeout(() => {
+        if (!cancelled) onStepChange(step);
+      }, delay);
+      timers.push(timer);
+    }
+  };
+
+  const cancel = () => {
+    cancelled = true;
+    timers.forEach(clearTimeout);
+  };
+
+  return { start, cancel };
+}
+
+/** Simulates advancing through AI analysis loading steps */
+function createAILoadingSequence(
+  onStepChange: (step: AILoadingStepKey) => void
+): { start: () => void; cancel: () => void } {
+  let cancelled = false;
+  const timers: ReturnType<typeof setTimeout>[] = [];
+
+  const start = () => {
+    const stepDurations: [AILoadingStepKey, number][] = [
+      ['analyzing', 2000],
+      ['insights', 3000],
+      ['impact', 2000],
+      ['recommendations', 2000],
       ['completed', 0],
     ];
 
@@ -786,6 +900,12 @@ export default function Home() {
   const [compareResult, setCompareResult] = useState<CompareResponse | null>(null);
   const [compareError, setCompareError] = useState<string | null>(null);
 
+  // AI analysis state
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [aiLoadingStep, setAILoadingStep] = useState<AILoadingStepKey>('analyzing');
+  const [analyzeResult, setAnalyzeResult] = useState<AnalyzeResponse | null>(null);
+  const [analyzeError, setAnalyzeError] = useState<string | null>(null);
+
   // Search & filter state
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<ChangeFilter>('all');
@@ -800,6 +920,8 @@ export default function Home() {
       setUploadResult(null);
       setCompareResult(null);
       setCompareError(null);
+      setAnalyzeResult(null);
+      setAnalyzeError(null);
 
       // Validate type
       if (file.type !== ACCEPTED_TYPE && !file.name.toLowerCase().endsWith('.pdf')) {
@@ -847,6 +969,11 @@ export default function Home() {
 
       if (data.success) {
         setCompareResult(data);
+        // Auto-trigger AI analysis after comparison succeeds
+        if (data.changes && data.changes.length > 0) {
+          // Don't await — let it run in the background
+          handleAIAnalysis(data);
+        }
       } else {
         setCompareError(data.error || 'Comparison completed with errors.');
         if (data.summary || data.changes) {
@@ -862,6 +989,56 @@ export default function Home() {
     }
   }, []);
 
+  /** Run AI compliance analysis after comparison succeeds */
+  const handleAIAnalysis = useCallback(async (comparisonData: CompareResponse) => {
+    if (!comparisonData.changes || comparisonData.changes.length === 0) return;
+
+    setIsAnalyzing(true);
+    setAnalyzeError(null);
+    setAILoadingStep('analyzing');
+
+    const aiLoader = createAILoadingSequence(setAILoadingStep);
+    aiLoader.start();
+
+    try {
+      const response = await fetch(ANALYZE_API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          summary: comparisonData.summary,
+          changes: comparisonData.changes,
+        }),
+      });
+
+      const data: AnalyzeResponse = await response.json();
+
+      if (!response.ok) {
+        setAnalyzeError(data.error || `AI analysis failed: ${response.status}`);
+        aiLoader.cancel();
+        setIsAnalyzing(false);
+        return;
+      }
+
+      if (data.success) {
+        // Wait for the loading animation to finish
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        setAnalyzeResult(data);
+      } else {
+        setAnalyzeError(data.error || 'AI analysis completed with errors.');
+        if (data.overall_summary || data.changes) {
+          setAnalyzeResult(data);
+        }
+      }
+    } catch (err) {
+      setAnalyzeError(
+        `AI analysis unavailable. ${err instanceof Error ? err.message : 'Unknown error'}. Document comparison is still available.`
+      );
+    } finally {
+      aiLoader.cancel();
+      setIsAnalyzing(false);
+    }
+  }, []);
+
   /** Send both PDFs to the backend for extraction, then auto-compare */
   const handleAnalyze = useCallback(async () => {
     if (!oldFile || !newFile) return;
@@ -870,6 +1047,8 @@ export default function Home() {
     setUploadResult(null);
     setCompareResult(null);
     setCompareError(null);
+    setAnalyzeResult(null);
+    setAnalyzeError(null);
     setIsLoading(true);
 
     // Start the loading step animation
@@ -942,6 +1121,8 @@ export default function Home() {
     setUploadResult(null);
     setCompareResult(null);
     setCompareError(null);
+    setAnalyzeResult(null);
+    setAnalyzeError(null);
     setSearchQuery('');
     setActiveFilter('all');
     setErrorMsg(null);
@@ -977,6 +1158,7 @@ export default function Home() {
   const hasOldResult = uploadResult?.old_document !== null;
   const hasNewResult = uploadResult?.new_document !== null;
   const hasComparison = compareResult !== null;
+  const hasAIAnalysis = analyzeResult !== null;
 
   // Filter and search the comparison changes
   const filteredChanges = useMemo(() => {
@@ -1081,7 +1263,7 @@ export default function Home() {
                     setUploadResult(null);
                     setCompareResult(null);
                   }}
-                  disabled={isLoading || isComparing}
+                  disabled={isLoading || isComparing || isAnalyzing}
                 />
                 <UploadZone
                   label="Upload New Labour Law"
@@ -1092,7 +1274,7 @@ export default function Home() {
                     setUploadResult(null);
                     setCompareResult(null);
                   }}
-                  disabled={isLoading || isComparing}
+                  disabled={isLoading || isComparing || isAnalyzing}
                 />
               </div>
 
@@ -1270,7 +1452,7 @@ export default function Home() {
                         Text Extraction Complete
                       </p>
                       <p className="text-sm text-emerald-600 dark:text-emerald-400">
-                        Both documents have been successfully processed. Comparison is running...
+                        Both documents have been successfully processed. Comparison and AI analysis are running...
                       </p>
                     </div>
                   </motion.div>
@@ -1431,8 +1613,252 @@ export default function Home() {
             )}
           </AnimatePresence>
 
+          {/* ── AI Analysis Loading ────────────────────────────────────── */}
+          <AnimatePresence>
+            {isAnalyzing && (
+              <motion.section
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                className="px-6 sm:px-12 py-6"
+              >
+                <div className="rounded-xl border bg-card p-6 shadow-sm">
+                  <div className="flex items-center gap-3 mb-5">
+                    <Brain className="h-5 w-5 text-teal-600 dark:text-teal-400" />
+                    <h3 className="font-semibold text-lg">AI Compliance Analysis</h3>
+                  </div>
+                  <div className="space-y-3">
+                    {AI_LOADING_STEPS.map((step, index) => {
+                      const currentIndex = AI_LOADING_STEPS.findIndex((s) => s.key === aiLoadingStep);
+                      const isCompleted = index < currentIndex;
+                      const isCurrent = index === currentIndex;
+                      const isPending = index > currentIndex;
+                      const isLastStep = step.key === 'completed';
+                      const StepIcon = step.icon;
+
+                      return (
+                        <div
+                          key={step.key}
+                          className={`flex items-center gap-3 transition-all duration-300 ${
+                            isPending ? 'opacity-40' : 'opacity-100'
+                          }`}
+                        >
+                          <div
+                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors ${
+                              isCompleted
+                                ? 'bg-emerald-100 dark:bg-emerald-900/40'
+                                : isCurrent
+                                  ? 'bg-teal-100 dark:bg-teal-900/40'
+                                  : 'bg-muted'
+                            }`}
+                          >
+                            {isCompleted ? (
+                              <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                            ) : isCurrent && isLastStep ? (
+                              <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                            ) : isCurrent ? (
+                              <Loader2 className="h-4 w-4 animate-spin text-teal-600 dark:text-teal-400" />
+                            ) : (
+                              <StepIcon className="h-3.5 w-3.5 text-muted-foreground" />
+                            )}
+                          </div>
+                          <span
+                            className={`text-sm ${
+                              isCurrent
+                                ? 'font-semibold text-foreground'
+                                : isCompleted
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-muted-foreground'
+                            }`}
+                          >
+                            {step.label}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </motion.section>
+            )}
+          </AnimatePresence>
+
+          {/* ── AI Analysis Error ─────────────────────────────────────── */}
+          <AnimatePresence>
+            {analyzeError && !isAnalyzing && (
+              <motion.section
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                className="px-6 sm:px-12 py-4"
+              >
+                <div className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30 p-4">
+                  <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-semibold text-amber-700 dark:text-amber-300">AI Analysis Unavailable</p>
+                    <p className="text-sm text-amber-600 dark:text-amber-400 mt-1">{analyzeError}</p>
+                  </div>
+                </div>
+              </motion.section>
+            )}
+          </AnimatePresence>
+
+          {/* ── AI Compliance Analysis Results ────────────────────────── */}
+          <AnimatePresence>
+            {hasAIAnalysis && !isAnalyzing && analyzeResult?.success && (
+              <motion.section
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={{ duration: 0.5 }}
+                className="px-6 sm:px-12 py-6"
+              >
+                {/* Section header */}
+                <div className="flex items-center gap-2 mb-6">
+                  <Brain className="h-5 w-5 text-teal-600 dark:text-teal-400" />
+                  <h2 className="text-xl font-semibold">AI Compliance Analysis</h2>
+                </div>
+
+                {/* Executive Summary Card */}
+                <Card className="border shadow-sm mb-6">
+                  <CardContent className="p-6">
+                    <div className="flex items-start gap-4">
+                      <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${
+                        RISK_CONFIG[analyzeResult.overall_risk || 'Medium']?.bg || RISK_CONFIG.Medium.bg
+                      }`}>
+                        {(() => {
+                          const RiskIcon = RISK_CONFIG[analyzeResult.overall_risk || 'Medium']?.icon || AlertTriangle;
+                          return <RiskIcon className={`h-6 w-6 ${RISK_CONFIG[analyzeResult.overall_risk || 'Medium']?.text || ''}`} />;
+                        })()}
+                      </div>
+                      <div className="flex-1">
+                        <div className="flex items-center gap-3 mb-2">
+                          <h3 className="text-lg font-semibold">Executive Summary</h3>
+                          <Badge className={`${RISK_CONFIG[analyzeResult.overall_risk || 'Medium']?.bg || ''} ${RISK_CONFIG[analyzeResult.overall_risk || 'Medium']?.text || ''} border-0 font-semibold`}>
+                            {analyzeResult.overall_risk || 'Medium'} Risk
+                          </Badge>
+                        </div>
+                        <p className="text-sm text-muted-foreground leading-relaxed">
+                          {analyzeResult.overall_summary}
+                        </p>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {/* Affected Departments & Risk Overview */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+                  {/* Affected Departments */}
+                  <Card className="border shadow-sm">
+                    <CardContent className="p-6">
+                      <div className="flex items-center gap-2 mb-4">
+                        <Building2 className="h-5 w-5 text-teal-600 dark:text-teal-400" />
+                        <h3 className="font-semibold">Affected Departments</h3>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {(analyzeResult.affected_departments || []).map((dept) => (
+                          <Badge key={dept} variant="secondary" className="text-sm px-3 py-1">
+                            {dept}
+                          </Badge>
+                        ))}
+                        {(!analyzeResult.affected_departments || analyzeResult.affected_departments.length === 0) && (
+                          <p className="text-sm text-muted-foreground">No specific departments identified.</p>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  {/* Compliance Checklist */}
+                  <Card className="border shadow-sm">
+                    <CardContent className="p-6">
+                      <div className="flex items-center gap-2 mb-4">
+                        <ListChecks className="h-5 w-5 text-teal-600 dark:text-teal-400" />
+                        <h3 className="font-semibold">Compliance Checklist</h3>
+                      </div>
+                      <ul className="space-y-2 max-h-64 overflow-y-auto">
+                        {(analyzeResult.compliance_checklist || []).map((item, index) => (
+                          <li key={index} className="flex items-start gap-2 text-sm">
+                            <span className="text-muted-foreground shrink-0">{item.startsWith('☐') ? '' : '☐'}</span>
+                            <span>{item.startsWith('☐') ? item.slice(1).trim() : item}</span>
+                          </li>
+                        ))}
+                        {(!analyzeResult.compliance_checklist || analyzeResult.compliance_checklist.length === 0) && (
+                          <li className="text-sm text-muted-foreground">No checklist items generated.</li>
+                        )}
+                      </ul>
+                    </CardContent>
+                  </Card>
+                </div>
+
+                {/* AI Analysis Cards for Each Change */}
+                <div className="space-y-4">
+                  <h3 className="font-semibold text-base">Change-by-Change Analysis</h3>
+                  {(analyzeResult.changes || []).map((analysis, index) => {
+                    const riskConf = RISK_CONFIG[analysis.risk] || RISK_CONFIG.Medium;
+                    const urgencyConf = URGENCY_CONFIG[analysis.urgency] || URGENCY_CONFIG['Within 30 days'];
+                    const RiskIcon = riskConf.icon;
+                    const UrgencyIcon = urgencyConf.icon;
+
+                    return (
+                      <motion.div
+                        key={`${analysis.section}-${index}`}
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.2, delay: Math.min(index * 0.05, 0.5) }}
+                      >
+                        <Card className={`border shadow-sm overflow-hidden ${riskConf.border}`}>
+                          <CardContent className="p-5">
+                            {/* Section name + badges */}
+                            <div className="flex items-center justify-between mb-4">
+                              <h4 className="font-semibold text-base">{analysis.section}</h4>
+                              <div className="flex items-center gap-2">
+                                <Badge className={`${urgencyConf.bg} ${urgencyConf.text} border-0 text-xs font-semibold gap-1`}>
+                                  <UrgencyIcon className="h-3 w-3" />
+                                  {analysis.urgency}
+                                </Badge>
+                                <Badge className={`${riskConf.bg} ${riskConf.text} border-0 text-xs font-semibold gap-1`}>
+                                  <RiskIcon className="h-3 w-3" />
+                                  {analysis.risk}
+                                </Badge>
+                              </div>
+                            </div>
+
+                            {/* Explanation */}
+                            <div className="mb-3">
+                              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">Explanation</p>
+                              <p className="text-sm leading-relaxed">{analysis.explanation}</p>
+                            </div>
+
+                            {/* Business Impact */}
+                            <div className="mb-3">
+                              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">Business Impact</p>
+                              <p className="text-sm leading-relaxed">{analysis.impact}</p>
+                            </div>
+
+                            {/* Recommended Actions */}
+                            {analysis.recommended_actions.length > 0 && (
+                              <div>
+                                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Recommended Actions</p>
+                                <div className="flex flex-wrap gap-2">
+                                  {analysis.recommended_actions.map((action, actionIdx) => (
+                                    <Badge key={actionIdx} variant="outline" className="text-xs py-1 px-2">
+                                      {action}
+                                    </Badge>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </CardContent>
+                        </Card>
+                      </motion.div>
+                    );
+                  })}
+                </div>
+              </motion.section>
+            )}
+          </AnimatePresence>
+
           {/* ── How It Works ────────────────────────────────────────────── */}
-          {!hasResults && !isLoading && !isComparing && (
+          {!hasResults && !isLoading && !isComparing && !isAnalyzing && (
             <section className="px-6 sm:px-12 py-8">
               <motion.div
                 initial={{ opacity: 0, y: 20 }}
@@ -1450,15 +1876,15 @@ export default function Home() {
                     },
                     {
                       step: '2',
-                      title: 'Compare Documents',
-                      desc: 'Our comparison engine detects every addition, deletion, and modification between versions.',
-                      icon: GitCompare,
+                      title: 'Compare & Analyze',
+                      desc: 'Our engine detects every change, then GLM AI analyzes compliance impact and risk.',
+                      icon: Brain,
                     },
                     {
                       step: '3',
-                      title: 'Review & Export',
-                      desc: 'Review detected changes with search and filters, then export results as JSON.',
-                      icon: Download,
+                      title: 'Review & Act',
+                      desc: 'Review AI-powered insights, compliance checklist, and export results as JSON.',
+                      icon: ListChecks,
                     },
                   ].map((item) => (
                     <Card key={item.step} className="border bg-card">
