@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Scale,
@@ -22,11 +22,19 @@ import {
   Type,
   Eye,
   XCircle,
+  Search,
+  Download,
+  Plus,
+  Minus,
+  RefreshCw,
+  Filter,
+  GitCompare,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
+import { Input } from '@/components/ui/input';
 import {
   Tooltip,
   TooltipContent,
@@ -34,10 +42,10 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 
-// ─── API Endpoint ──────────────────────────────────────────────────────────────────
-// The Next.js API route proxies to the FastAPI backend on port 3001
+// ─── API Endpoints ──────────────────────────────────────────────────────────────────
 
 const EXTRACT_API = '/api/extract';
+const COMPARE_API = '/api/compare';
 
 // ─── Types ────────────────────────────────────────────────────────────────────────
 
@@ -75,6 +83,30 @@ interface UploadResponse {
   error: string | null;
 }
 
+/** Matches the backend ComparisonSummary model */
+interface ComparisonSummary {
+  added: number;
+  removed: number;
+  modified: number;
+  unchanged: number;
+}
+
+/** Matches the backend ChangeEntry model */
+interface ChangeEntry {
+  type: string; // "Added" | "Removed" | "Modified" | "Unchanged"
+  section: string;
+  old_text: string;
+  new_text: string;
+}
+
+/** Matches the backend CompareResponse model */
+interface CompareResponse {
+  success: boolean;
+  summary: ComparisonSummary | null;
+  changes: ChangeEntry[] | null;
+  error: string | null;
+}
+
 // ─── Loading Step Configuration ───────────────────────────────────────────────────
 
 const LOADING_STEPS = [
@@ -87,6 +119,9 @@ const LOADING_STEPS = [
 
 type LoadingStepKey = (typeof LOADING_STEPS)[number]['key'];
 
+/** Filter types for comparison results */
+type ChangeFilter = 'all' | 'Added' | 'Removed' | 'Modified';
+
 // ─── Constants ────────────────────────────────────────────────────────────────────
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50 MB
@@ -94,16 +129,40 @@ const ACCEPTED_TYPE = 'application/pdf';
 const PREVIEW_LENGTH = 1000;
 
 const PROJECT_INFO = {
-  version: '2.0',
+  version: '3.0',
   description:
     'Automatically compare labour law documents, detect amendments, and generate compliance summaries using AI.',
   features: [
     { icon: FileText, label: 'PDF Extraction', desc: 'Read and extract text from law PDFs' },
-    { icon: Scale, label: 'Smart Comparison', desc: 'AI-powered diff between law versions' },
+    { icon: GitCompare, label: 'Smart Comparison', desc: 'Detect additions, removals, modifications' },
     { icon: Shield, label: 'Compliance Reports', desc: 'Generate actionable compliance summaries' },
     { icon: Zap, label: 'Impact Analysis', desc: 'Classify changes by severity level' },
   ],
-  techStack: ['Next.js 16', 'TypeScript', 'FastAPI', 'pdfplumber', 'AI (LLM)'],
+  techStack: ['Next.js 16', 'TypeScript', 'FastAPI', 'pdfplumber', 'difflib'],
+};
+
+/** Change type badge color config */
+const CHANGE_TYPE_CONFIG: Record<string, { bg: string; text: string; icon: typeof Plus }> = {
+  Added: {
+    bg: 'bg-emerald-100 dark:bg-emerald-900/40',
+    text: 'text-emerald-700 dark:text-emerald-300',
+    icon: Plus,
+  },
+  Removed: {
+    bg: 'bg-red-100 dark:bg-red-900/40',
+    text: 'text-red-700 dark:text-red-300',
+    icon: Minus,
+  },
+  Modified: {
+    bg: 'bg-amber-100 dark:bg-amber-900/40',
+    text: 'text-amber-700 dark:text-amber-300',
+    icon: RefreshCw,
+  },
+  Unchanged: {
+    bg: 'bg-gray-100 dark:bg-gray-800/40',
+    text: 'text-gray-600 dark:text-gray-400',
+    icon: CheckCircle2,
+  },
 };
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────────
@@ -587,6 +646,129 @@ function Sidebar() {
   );
 }
 
+// ─── Comparison Sub-Components ────────────────────────────────────────────────────
+
+/** Summary stat card for a single change type */
+function SummaryStatCard({
+  count,
+  label,
+  config,
+}: {
+  count: number;
+  label: string;
+  config: (typeof CHANGE_TYPE_CONFIG)[string];
+}) {
+  const Icon = config.icon;
+  return (
+    <div className={`flex flex-col items-center p-4 rounded-lg ${config.bg}`}>
+      <Icon className={`h-5 w-5 ${config.text} mb-1`} />
+      <span className={`text-2xl font-bold ${config.text}`}>{count}</span>
+      <span className="text-xs text-muted-foreground">{label}</span>
+    </div>
+  );
+}
+
+/** Single expandable change card showing old vs new text */
+function ChangeCard({ change, defaultOpen = false }: { change: ChangeEntry; defaultOpen?: boolean }) {
+  const [isOpen, setIsOpen] = useState(defaultOpen);
+  const config = CHANGE_TYPE_CONFIG[change.type] || CHANGE_TYPE_CONFIG.Unchanged;
+  const TypeIcon = config.icon;
+
+  return (
+    <Card className="border shadow-sm overflow-hidden">
+      {/* Header */}
+      <div
+        className="flex items-center justify-between p-4 cursor-pointer hover:bg-muted/30 transition-colors"
+        onClick={() => setIsOpen(!isOpen)}
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${config.bg}`}>
+            <TypeIcon className={`h-4 w-4 ${config.text}`} />
+          </div>
+          <div className="min-w-0">
+            <p className="font-medium truncate">{change.section}</p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0 ml-2">
+          <Badge className={`${config.bg} ${config.text} hover:${config.bg} border-0 text-xs font-semibold`}>
+            {change.type}
+          </Badge>
+          {isOpen ? (
+            <ChevronUp className="h-4 w-4 text-muted-foreground" />
+          ) : (
+            <ChevronDown className="h-4 w-4 text-muted-foreground" />
+          )}
+        </div>
+      </div>
+
+      {/* Expandable content */}
+      <AnimatePresence>
+        {isOpen && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.25 }}
+          >
+            <div className="px-4 pb-4">
+              <Separator className="mb-4" />
+
+              {/* Old text (not shown for Added) */}
+              {change.type !== 'Added' && (
+                <div className="mb-3">
+                  <div className="flex items-center gap-2 mb-2">
+                    <Badge className="bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300 border-0 text-xs">
+                      Old Text
+                    </Badge>
+                  </div>
+                  <div className="rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50/50 dark:bg-red-950/20 p-3 max-h-48 overflow-y-auto">
+                    <pre className="text-sm whitespace-pre-wrap font-mono leading-relaxed text-foreground">
+                      {change.old_text || '(empty)'}
+                    </pre>
+                  </div>
+                </div>
+              )}
+
+              {/* New text (not shown for Removed) */}
+              {change.type !== 'Removed' && (
+                <div>
+                  <div className="flex items-center gap-2 mb-2">
+                    <Badge className="bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 border-0 text-xs">
+                      New Text
+                    </Badge>
+                  </div>
+                  <div className="rounded-lg border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/50 dark:bg-emerald-950/20 p-3 max-h-48 overflow-y-auto">
+                    <pre className="text-sm whitespace-pre-wrap font-mono leading-relaxed text-foreground">
+                      {change.new_text || '(empty)'}
+                    </pre>
+                  </div>
+                </div>
+              )}
+
+              {/* Unchanged — just show the text */}
+              {change.type === 'Unchanged' && change.old_text === change.new_text && (
+                <div>
+                  <div className="flex items-center gap-2 mb-2">
+                    <Badge className="bg-gray-100 text-gray-600 dark:bg-gray-800/40 dark:text-gray-400 border-0 text-xs">
+                      Text
+                    </Badge>
+                  </div>
+                  <div className="rounded-lg border bg-muted/30 p-3 max-h-48 overflow-y-auto">
+                    <pre className="text-sm whitespace-pre-wrap font-mono leading-relaxed text-foreground">
+                      {change.new_text || '(empty)'}
+                    </pre>
+                  </div>
+                </div>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </Card>
+  );
+}
+
 // ─── Main Page ─────────────────────────────────────────────────────────────────────
 
 export default function Home() {
@@ -594,10 +776,19 @@ export default function Home() {
   const [newFile, setNewFile] = useState<UploadedFile | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Loading & results state
+  // Loading & extraction results state
   const [isLoading, setIsLoading] = useState(false);
   const [loadingStep, setLoadingStep] = useState<LoadingStepKey>('uploading');
   const [uploadResult, setUploadResult] = useState<UploadResponse | null>(null);
+
+  // Comparison state
+  const [isComparing, setIsComparing] = useState(false);
+  const [compareResult, setCompareResult] = useState<CompareResponse | null>(null);
+  const [compareError, setCompareError] = useState<string | null>(null);
+
+  // Search & filter state
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeFilter, setActiveFilter] = useState<ChangeFilter>('all');
 
   const bothUploaded = !!(oldFile && newFile);
 
@@ -607,6 +798,8 @@ export default function Home() {
       setErrorMsg(null);
       // Clear previous results when files change
       setUploadResult(null);
+      setCompareResult(null);
+      setCompareError(null);
 
       // Validate type
       if (file.type !== ACCEPTED_TYPE && !file.name.toLowerCase().endsWith('.pdf')) {
@@ -633,12 +826,50 @@ export default function Home() {
     []
   );
 
-  /** Send both PDFs to the FastAPI backend for extraction */
+  /** Run comparison after successful extraction */
+  const handleCompare = useCallback(async (oldText: string, newText: string) => {
+    setIsComparing(true);
+    setCompareError(null);
+
+    try {
+      const response = await fetch(COMPARE_API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ old_text: oldText, new_text: newText }),
+      });
+
+      const data: CompareResponse = await response.json();
+
+      if (!response.ok) {
+        setCompareError(data.error || `Server error: ${response.status}`);
+        return;
+      }
+
+      if (data.success) {
+        setCompareResult(data);
+      } else {
+        setCompareError(data.error || 'Comparison completed with errors.');
+        if (data.summary || data.changes) {
+          setCompareResult(data);
+        }
+      }
+    } catch (err) {
+      setCompareError(
+        `Failed to compare documents. Error: ${err instanceof Error ? err.message : 'Unknown error'}`
+      );
+    } finally {
+      setIsComparing(false);
+    }
+  }, []);
+
+  /** Send both PDFs to the backend for extraction, then auto-compare */
   const handleAnalyze = useCallback(async () => {
     if (!oldFile || !newFile) return;
 
     setErrorMsg(null);
     setUploadResult(null);
+    setCompareResult(null);
+    setCompareError(null);
     setIsLoading(true);
 
     // Start the loading step animation
@@ -672,9 +903,20 @@ export default function Home() {
       // Wait briefly for the loading animation to complete its final step
       await new Promise((resolve) => setTimeout(resolve, 800));
 
-      // Set result
+      // Set extraction result
       if (data.success) {
         setUploadResult(data);
+
+        // Auto-trigger comparison if both extractions succeeded
+        const oldText = data.old_document?.extraction?.text || '';
+        const newText = data.new_document?.extraction?.text || '';
+        if (oldText && newText) {
+          // Run comparison after extraction
+          setIsLoading(false);
+          loader.cancel();
+          await handleCompare(oldText, newText);
+          return;
+        }
       } else {
         setErrorMsg(data.error || 'Upload completed with errors.');
         if (data.old_document || data.new_document) {
@@ -691,21 +933,83 @@ export default function Home() {
       loader.cancel();
       setIsLoading(false);
     }
-  }, [oldFile, newFile]);
+  }, [oldFile, newFile, handleCompare]);
 
   /** Reset everything for a new analysis */
   const handleReset = useCallback(() => {
     setOldFile(null);
     setNewFile(null);
     setUploadResult(null);
+    setCompareResult(null);
+    setCompareError(null);
+    setSearchQuery('');
+    setActiveFilter('all');
     setErrorMsg(null);
     setLoadingStep('uploading');
   }, []);
+
+  /** Download comparison JSON */
+  const handleExportJSON = useCallback(() => {
+    if (!compareResult) return;
+
+    const exportData = {
+      summary: compareResult.summary,
+      changes: compareResult.changes,
+      exportedAt: new Date().toISOString(),
+      version: PROJECT_INFO.version,
+    };
+
+    const blob = new Blob([JSON.stringify(exportData, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `comparison-results-${Date.now()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }, [compareResult]);
 
   // Determine if we have results to show
   const hasResults = uploadResult !== null;
   const hasOldResult = uploadResult?.old_document !== null;
   const hasNewResult = uploadResult?.new_document !== null;
+  const hasComparison = compareResult !== null;
+
+  // Filter and search the comparison changes
+  const filteredChanges = useMemo(() => {
+    if (!compareResult?.changes) return [];
+
+    let changes = compareResult.changes;
+
+    // Apply type filter
+    if (activeFilter !== 'all') {
+      changes = changes.filter((c) => c.type === activeFilter);
+    }
+
+    // Apply search query
+    if (searchQuery.trim()) {
+      const query = searchQuery.toLowerCase();
+      changes = changes.filter(
+        (c) =>
+          c.section.toLowerCase().includes(query) ||
+          c.old_text.toLowerCase().includes(query) ||
+          c.new_text.toLowerCase().includes(query)
+      );
+    }
+
+    return changes;
+  }, [compareResult, activeFilter, searchQuery]);
+
+  // Filter button options
+  const filterOptions: { key: ChangeFilter; label: string; count: number }[] = [
+    { key: 'all', label: 'All', count: compareResult?.changes?.length || 0 },
+    { key: 'Added', label: 'Added', count: compareResult?.summary?.added || 0 },
+    { key: 'Removed', label: 'Removed', count: compareResult?.summary?.removed || 0 },
+    { key: 'Modified', label: 'Modified', count: compareResult?.summary?.modified || 0 },
+  ];
 
   return (
     <div className="min-h-screen flex flex-col bg-background">
@@ -775,8 +1079,9 @@ export default function Home() {
                   onClear={() => {
                     setOldFile(null);
                     setUploadResult(null);
+                    setCompareResult(null);
                   }}
-                  disabled={isLoading}
+                  disabled={isLoading || isComparing}
                 />
                 <UploadZone
                   label="Upload New Labour Law"
@@ -785,8 +1090,9 @@ export default function Home() {
                   onClear={() => {
                     setNewFile(null);
                     setUploadResult(null);
+                    setCompareResult(null);
                   }}
-                  disabled={isLoading}
+                  disabled={isLoading || isComparing}
                 />
               </div>
 
@@ -833,14 +1139,14 @@ export default function Home() {
                     <div>
                       <Button
                         size="lg"
-                        disabled={!bothUploaded || isLoading}
+                        disabled={!bothUploaded || isLoading || isComparing}
                         onClick={handleAnalyze}
                         className="gap-2 px-8 text-base font-semibold bg-teal-600 hover:bg-teal-700 text-white disabled:opacity-50"
                       >
-                        {isLoading ? (
+                        {isLoading || isComparing ? (
                           <>
                             <Loader2 className="h-5 w-5 animate-spin" />
-                            Processing...
+                            {isLoading ? 'Extracting...' : 'Comparing...'}
                           </>
                         ) : (
                           <>
@@ -853,16 +1159,16 @@ export default function Home() {
                     </div>
                   </TooltipTrigger>
                   <TooltipContent>
-                    {isLoading
+                    {isLoading || isComparing
                       ? 'Processing your documents...'
                       : bothUploaded
-                        ? 'Click to start AI-powered comparison'
+                        ? 'Click to extract and compare documents'
                         : 'Upload both PDF documents to enable analysis'}
                   </TooltipContent>
                 </Tooltip>
               </TooltipProvider>
 
-              {hasResults && (
+              {(hasResults || hasComparison) && (
                 <Button
                   variant="outline"
                   size="lg"
@@ -891,6 +1197,30 @@ export default function Home() {
             )}
           </AnimatePresence>
 
+          {/* ── Comparison Loading Indicator ─────────────────────────────── */}
+          <AnimatePresence>
+            {isComparing && (
+              <motion.section
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                className="px-6 sm:px-12 py-4"
+              >
+                <div className="rounded-xl border bg-card p-6 shadow-sm">
+                  <div className="flex items-center gap-3">
+                    <Loader2 className="h-5 w-5 animate-spin text-teal-600 dark:text-teal-400" />
+                    <div>
+                      <h3 className="font-semibold">Comparing Documents</h3>
+                      <p className="text-sm text-muted-foreground">
+                        Detecting additions, removals, and modifications between documents...
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </motion.section>
+            )}
+          </AnimatePresence>
+
           {/* ── Extraction Results ──────────────────────────────────────── */}
           <AnimatePresence>
             {hasResults && !isLoading && (
@@ -912,7 +1242,7 @@ export default function Home() {
                     <ExtractionResultCard
                       title="Old Labour Law"
                       doc={uploadResult.old_document}
-                      defaultOpen={true}
+                      defaultOpen={!hasComparison}
                     />
                   )}
 
@@ -921,13 +1251,13 @@ export default function Home() {
                     <ExtractionResultCard
                       title="New Labour Law"
                       doc={uploadResult.new_document}
-                      defaultOpen={true}
+                      defaultOpen={!hasComparison}
                     />
                   )}
                 </div>
 
-                {/* Summary of extraction */}
-                {uploadResult.success && (
+                {/* Extraction success message */}
+                {uploadResult.success && !hasComparison && !isComparing && (
                   <motion.div
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
@@ -940,8 +1270,7 @@ export default function Home() {
                         Text Extraction Complete
                       </p>
                       <p className="text-sm text-emerald-600 dark:text-emerald-400">
-                        Both documents have been successfully processed. AI comparison will be
-                        available in the next phase.
+                        Both documents have been successfully processed. Comparison is running...
                       </p>
                     </div>
                   </motion.div>
@@ -950,8 +1279,160 @@ export default function Home() {
             )}
           </AnimatePresence>
 
+          {/* ── Comparison Error ─────────────────────────────────────────── */}
+          <AnimatePresence>
+            {compareError && !isComparing && (
+              <motion.section
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                className="px-6 sm:px-12 py-4"
+              >
+                <div className="flex items-start gap-3 rounded-lg border border-destructive/50 bg-destructive/5 p-4">
+                  <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-semibold text-destructive">Comparison Failed</p>
+                    <p className="text-sm text-muted-foreground mt-1">{compareError}</p>
+                  </div>
+                </div>
+              </motion.section>
+            )}
+          </AnimatePresence>
+
+          {/* ── Comparison Results ───────────────────────────────────────── */}
+          <AnimatePresence>
+            {hasComparison && !isComparing && compareResult?.summary && (
+              <motion.section
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={{ duration: 0.5 }}
+                className="px-6 sm:px-12 py-6"
+              >
+                {/* Section header */}
+                <div className="flex items-center justify-between mb-6">
+                  <div className="flex items-center gap-2">
+                    <GitCompare className="h-5 w-5 text-teal-600 dark:text-teal-400" />
+                    <h2 className="text-xl font-semibold">Comparison Results</h2>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleExportJSON}
+                    className="gap-2"
+                  >
+                    <Download className="h-4 w-4" />
+                    Export JSON
+                  </Button>
+                </div>
+
+                {/* Summary stats */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
+                  <SummaryStatCard
+                    count={compareResult.summary.added}
+                    label="Added Sections"
+                    config={CHANGE_TYPE_CONFIG.Added}
+                  />
+                  <SummaryStatCard
+                    count={compareResult.summary.removed}
+                    label="Removed Sections"
+                    config={CHANGE_TYPE_CONFIG.Removed}
+                  />
+                  <SummaryStatCard
+                    count={compareResult.summary.modified}
+                    label="Modified Sections"
+                    config={CHANGE_TYPE_CONFIG.Modified}
+                  />
+                  <SummaryStatCard
+                    count={compareResult.summary.unchanged}
+                    label="Unchanged Sections"
+                    config={CHANGE_TYPE_CONFIG.Unchanged}
+                  />
+                </div>
+
+                {/* Search & Filter bar */}
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 mb-6">
+                  {/* Search input */}
+                  <div className="relative flex-1">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                    <Input
+                      type="text"
+                      placeholder="Search sections... (e.g. Minimum Wage, Overtime, Leave, PF, ESI)"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      className="pl-9 pr-4"
+                    />
+                    {searchQuery && (
+                      <button
+                        onClick={() => setSearchQuery('')}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                      >
+                        <XCircle className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Filter buttons */}
+                  <div className="flex items-center gap-1.5">
+                    <Filter className="h-4 w-4 text-muted-foreground shrink-0" />
+                    {filterOptions.map((opt) => (
+                      <Button
+                        key={opt.key}
+                        variant={activeFilter === opt.key ? 'default' : 'outline'}
+                        size="sm"
+                        onClick={() => setActiveFilter(opt.key)}
+                        className={`gap-1 text-xs ${
+                          activeFilter === opt.key
+                            ? 'bg-teal-600 hover:bg-teal-700 text-white'
+                            : ''
+                        }`}
+                      >
+                        {opt.label}
+                        <Badge
+                          variant="secondary"
+                          className="ml-1 h-5 min-w-[20px] flex items-center justify-center text-[10px] px-1"
+                        >
+                          {opt.count}
+                        </Badge>
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Changes list */}
+                {filteredChanges.length > 0 ? (
+                  <div className="space-y-3 max-h-[800px] overflow-y-auto pr-1">
+                    {filteredChanges.map((change, index) => (
+                      <motion.div
+                        key={`${change.section}-${change.type}-${index}`}
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.2, delay: Math.min(index * 0.03, 0.5) }}
+                      >
+                        <ChangeCard
+                          change={change}
+                          defaultOpen={change.type === 'Modified' || change.type === 'Added' || change.type === 'Removed'}
+                        />
+                      </motion.div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-center py-12">
+                    <FileSearch className="h-12 w-12 text-muted-foreground/30 mx-auto mb-4" />
+                    <p className="text-lg font-medium text-muted-foreground">No changes found</p>
+                    <p className="text-sm text-muted-foreground mt-1">
+                      {searchQuery
+                        ? 'Try a different search term or adjust the filters.'
+                        : 'The documents appear to be identical, or no changes match the current filter.'}
+                    </p>
+                  </div>
+                )}
+              </motion.section>
+            )}
+          </AnimatePresence>
+
           {/* ── How It Works ────────────────────────────────────────────── */}
-          {!hasResults && !isLoading && (
+          {!hasResults && !isLoading && !isComparing && (
             <section className="px-6 sm:px-12 py-8">
               <motion.div
                 initial={{ opacity: 0, y: 20 }}
@@ -969,15 +1450,15 @@ export default function Home() {
                     },
                     {
                       step: '2',
-                      title: 'AI Analysis',
-                      desc: 'Our AI compares both documents, detecting every addition, deletion, and modification.',
-                      icon: Zap,
+                      title: 'Compare Documents',
+                      desc: 'Our comparison engine detects every addition, deletion, and modification between versions.',
+                      icon: GitCompare,
                     },
                     {
                       step: '3',
-                      title: 'Compliance Report',
-                      desc: 'Receive a detailed compliance report with impact levels and recommended actions.',
-                      icon: Shield,
+                      title: 'Review & Export',
+                      desc: 'Review detected changes with search and filters, then export results as JSON.',
+                      icon: Download,
                     },
                   ].map((item) => (
                     <Card key={item.step} className="border bg-card">

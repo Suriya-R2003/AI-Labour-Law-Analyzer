@@ -8,7 +8,7 @@ all API endpoints, ensuring type safety and automatic validation.
 """
 
 from pydantic import BaseModel, Field
-from typing import Optional
+from typing import Optional, List
 
 
 # ─── PDF Extraction Result ────────────────────────────────────────────────────────
@@ -51,6 +51,47 @@ class UploadResponse(BaseModel):
         None, description="New labour law document details"
     )
     error: Optional[str] = Field(None, description="Error message if upload failed")
+
+
+# ─── Comparison Models ────────────────────────────────────────────────────────────
+
+
+class CompareRequest(BaseModel):
+    """Request body for the /compare endpoint."""
+
+    old_text: str = Field(..., description="Full text content of the old labour law document")
+    new_text: str = Field(..., description="Full text content of the new labour law document")
+
+
+class ComparisonSummary(BaseModel):
+    """Summary counts of change types detected during comparison."""
+
+    added: int = Field(..., description="Number of added sections")
+    removed: int = Field(..., description="Number of removed sections")
+    modified: int = Field(..., description="Number of modified sections")
+    unchanged: int = Field(..., description="Number of unchanged sections")
+
+
+class ChangeEntry(BaseModel):
+    """A single detected change between the two documents."""
+
+    type: str = Field(..., description="Change type: Added, Removed, Modified, or Unchanged")
+    section: str = Field(..., description="Section name or identifier")
+    old_text: str = Field(..., description="Original text (empty for Added)")
+    new_text: str = Field(..., description="New text (empty for Removed)")
+
+
+class CompareResponse(BaseModel):
+    """Response for the /compare endpoint."""
+
+    success: bool = Field(..., description="Whether the comparison was successful")
+    summary: Optional[ComparisonSummary] = Field(
+        None, description="Summary counts of changes"
+    )
+    changes: Optional[List[ChangeEntry]] = Field(
+        None, description="List of detected changes"
+    )
+    error: Optional[str] = Field(None, description="Error message if comparison failed")
 
 
 # ─── Error Response ───────────────────────────────────────────────────────────────

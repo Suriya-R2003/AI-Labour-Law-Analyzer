@@ -1,0 +1,1020 @@
+     1→'use client';
+     2→
+     3→import { useState, useCallback, useRef } from 'react';
+     4→import { motion, AnimatePresence } from 'framer-motion';
+     5→import {
+     6→  Scale,
+     7→  FileText,
+     8→  Upload,
+     9→  AlertCircle,
+    10→  CheckCircle2,
+    11→  Shield,
+    12→  BookOpen,
+    13→  Zap,
+    14→  ArrowRight,
+    15→  FileBadge,
+    16→  Info,
+    17→  Loader2,
+    18→  ChevronDown,
+    19→  ChevronUp,
+    20→  FileSearch,
+    21→  Hash,
+    22→  Type,
+    23→  Eye,
+    24→  XCircle,
+    25→} from 'lucide-react';
+    26→import { Button } from '@/components/ui/button';
+    27→import { Card, CardContent } from '@/components/ui/card';
+    28→import { Badge } from '@/components/ui/badge';
+    29→import { Separator } from '@/components/ui/separator';
+    30→import {
+    31→  Tooltip,
+    32→  TooltipContent,
+    33→  TooltipProvider,
+    34→  TooltipTrigger,
+    35→} from '@/components/ui/tooltip';
+    36→
+    37→// ─── API Endpoint ──────────────────────────────────────────────────────────────────
+    38→// The Next.js API route proxies to the FastAPI backend on port 3001
+    39→
+    40→const EXTRACT_API = '/api/extract';
+    41→
+    42→// ─── Types ────────────────────────────────────────────────────────────────────────
+    43→
+    44→interface UploadedFile {
+    45→  file: File;
+    46→  name: string;
+    47→  size: number;
+    48→  uploadedAt: Date;
+    49→}
+    50→
+    51→/** Matches the backend PDFExtractionResult model */
+    52→interface PDFExtractionResult {
+    53→  filename: string;
+    54→  pages: number;
+    55→  characters: number;
+    56→  text: string;
+    57→  success: boolean;
+    58→  error: string | null;
+    59→}
+    60→
+    61→/** Matches the backend DocumentUploadResponse model */
+    62→interface DocumentUploadResponse {
+    63→  filename: string;
+    64→  size: number;
+    65→  saved_path: string;
+    66→  extraction: PDFExtractionResult;
+    67→}
+    68→
+    69→/** Matches the backend UploadResponse model */
+    70→interface UploadResponse {
+    71→  success: boolean;
+    72→  message: string;
+    73→  old_document: DocumentUploadResponse | null;
+    74→  new_document: DocumentUploadResponse | null;
+    75→  error: string | null;
+    76→}
+    77→
+    78→// ─── Loading Step Configuration ───────────────────────────────────────────────────
+    79→
+    80→const LOADING_STEPS = [
+    81→  { key: 'uploading', label: 'Uploading document...', icon: Upload },
+    82→  { key: 'validating', label: 'Validating PDF...', icon: FileSearch },
+    83→  { key: 'extracting', label: 'Extracting text...', icon: Type },
+    84→  { key: 'preparing', label: 'Preparing preview...', icon: Eye },
+    85→  { key: 'completed', label: 'Completed', icon: CheckCircle2 },
+    86→] as const;
+    87→
+    88→type LoadingStepKey = (typeof LOADING_STEPS)[number]['key'];
+    89→
+    90→// ─── Constants ────────────────────────────────────────────────────────────────────
+    91→
+    92→const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50 MB
+    93→const ACCEPTED_TYPE = 'application/pdf';
+    94→const PREVIEW_LENGTH = 1000;
+    95→
+    96→const PROJECT_INFO = {
+    97→  version: '2.0',
+    98→  description:
+    99→    'Automatically compare labour law documents, detect amendments, and generate compliance summaries using AI.',
+   100→  features: [
+   101→    { icon: FileText, label: 'PDF Extraction', desc: 'Read and extract text from law PDFs' },
+   102→    { icon: Scale, label: 'Smart Comparison', desc: 'AI-powered diff between law versions' },
+   103→    { icon: Shield, label: 'Compliance Reports', desc: 'Generate actionable compliance summaries' },
+   104→    { icon: Zap, label: 'Impact Analysis', desc: 'Classify changes by severity level' },
+   105→  ],
+   106→  techStack: ['Next.js 16', 'TypeScript', 'FastAPI', 'pdfplumber', 'AI (LLM)'],
+   107→};
+   108→
+   109→// ─── Helpers ───────────────────────────────────────────────────────────────────────
+   110→
+   111→function formatFileSize(bytes: number): string {
+   112→  if (bytes < 1024) return `${bytes} B`;
+   113→  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+   114→  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+   115→}
+   116→
+   117→/** Simulates advancing through loading steps with realistic timing */
+   118→function createLoadingSequence(
+   119→  onStepChange: (step: LoadingStepKey) => void
+   120→): { start: () => void; cancel: () => void } {
+   121→  let cancelled = false;
+   122→  const timers: ReturnType<typeof setTimeout>[] = [];
+   123→
+   124→  const start = () => {
+   125→    const stepDurations: [LoadingStepKey, number][] = [
+   126→      ['uploading', 800],
+   127→      ['validating', 600],
+   128→      ['extracting', 1200],
+   129→      ['preparing', 500],
+   130→      ['completed', 0],
+   131→    ];
+   132→
+   133→    let delay = 0;
+   134→    for (const [step, duration] of stepDurations) {
+   135→      delay += duration;
+   136→      const timer = setTimeout(() => {
+   137→        if (!cancelled) onStepChange(step);
+   138→      }, delay);
+   139→      timers.push(timer);
+   140→    }
+   141→  };
+   142→
+   143→  const cancel = () => {
+   144→    cancelled = true;
+   145→    timers.forEach(clearTimeout);
+   146→  };
+   147→
+   148→  return { start, cancel };
+   149→}
+   150→
+   151→// ─── Sub-Components ────────────────────────────────────────────────────────────────
+   152→
+   153→/** Single PDF upload drop-zone card */
+   154→function UploadZone({
+   155→  label,
+   156→  uploadedFile,
+   157→  onFileSelected,
+   158→  onClear,
+   159→  disabled,
+   160→}: {
+   161→  label: string;
+   162→  uploadedFile: UploadedFile | null;
+   163→  onFileSelected: (file: File) => void;
+   164→  onClear: () => void;
+   165→  disabled?: boolean;
+   166→}) {
+   167→  const inputRef = useRef<HTMLInputElement>(null);
+   168→  const [isDragOver, setIsDragOver] = useState(false);
+   169→
+   170→  const handleDrop = useCallback(
+   171→    (e: React.DragEvent<HTMLDivElement>) => {
+   172→      e.preventDefault();
+   173→      setIsDragOver(false);
+   174→      if (disabled) return;
+   175→      const file = e.dataTransfer.files[0];
+   176→      if (file) onFileSelected(file);
+   177→    },
+   178→    [onFileSelected, disabled]
+   179→  );
+   180→
+   181→  const handleDragOver = useCallback(
+   182→    (e: React.DragEvent<HTMLDivElement>) => {
+   183→      e.preventDefault();
+   184→      if (!disabled) setIsDragOver(true);
+   185→    },
+   186→    [disabled]
+   187→  );
+   188→
+   189→  const handleDragLeave = useCallback(() => {
+   190→    setIsDragOver(false);
+   191→  }, []);
+   192→
+   193→  const handleClick = () => {
+   194→    if (!disabled) inputRef.current?.click();
+   195→  };
+   196→
+   197→  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+   198→    const file = e.target.files?.[0];
+   199→    if (file) onFileSelected(file);
+   200→    e.target.value = '';
+   201→  };
+   202→
+   203→  return (
+   204→    <Card
+   205→      className={`relative cursor-pointer border-2 border-dashed transition-all duration-300 hover:shadow-lg ${
+   206→        disabled ? 'opacity-60 pointer-events-none' : ''
+   207→      } ${
+   208→        uploadedFile
+   209→          ? 'border-emerald-400 bg-emerald-50/50 dark:bg-emerald-950/20'
+   210→          : isDragOver
+   211→            ? 'border-teal-400 bg-teal-50/50 dark:bg-teal-950/20'
+   212→            : 'border-muted-foreground/25 hover:border-teal-400/60'
+   213→      }`}
+   214→      onClick={handleClick}
+   215→    >
+   216→      <input
+   217→        ref={inputRef}
+   218→        type="file"
+   219→        accept=".pdf"
+   220→        onChange={handleChange}
+   221→        className="hidden"
+   222→        aria-label={`Upload ${label}`}
+   223→        disabled={disabled}
+   224→      />
+   225→
+   226→      <CardContent className="flex flex-col items-center justify-center gap-3 p-8 min-h-[220px]">
+   227→        <AnimatePresence mode="wait">
+   228→          {uploadedFile ? (
+   229→            <motion.div
+   230→              key="uploaded"
+   231→              initial={{ scale: 0.8, opacity: 0 }}
+   232→              animate={{ scale: 1, opacity: 1 }}
+   233→              exit={{ scale: 0.8, opacity: 0 }}
+   234→              className="flex flex-col items-center gap-3 text-center"
+   235→            >
+   236→              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-900/40">
+   237→                <CheckCircle2 className="h-7 w-7 text-emerald-600 dark:text-emerald-400" />
+   238→              </div>
+   239→              <div>
+   240→                <p className="font-semibold text-emerald-700 dark:text-emerald-300">
+   241→                  File Uploaded
+   242→                </p>
+   243→                <p className="mt-1 text-sm text-muted-foreground max-w-[200px] truncate">
+   244→                  {uploadedFile.name}
+   245→                </p>
+   246→                <p className="text-xs text-muted-foreground">
+   247→                  {formatFileSize(uploadedFile.size)}
+   248→                </p>
+   249→              </div>
+   250→              <Button
+   251→                variant="ghost"
+   252→                size="sm"
+   253→                className="mt-1 text-destructive hover:text-destructive"
+   254→                disabled={disabled}
+   255→                onClick={(e) => {
+   256→                  e.stopPropagation();
+   257→                  if (!disabled) onClear();
+   258→                }}
+   259→              >
+   260→                Remove
+   261→              </Button>
+   262→            </motion.div>
+   263→          ) : (
+   264→            <motion.div
+   265→              key="empty"
+   266→              initial={{ scale: 0.95, opacity: 0 }}
+   267→              animate={{ scale: 1, opacity: 1 }}
+   268→              exit={{ scale: 0.95, opacity: 0 }}
+   269→              className="flex flex-col items-center gap-3 text-center"
+   270→            >
+   271→              <div
+   272→                className={`flex h-14 w-14 items-center justify-center rounded-full transition-colors ${
+   273→                  isDragOver
+   274→                    ? 'bg-teal-100 dark:bg-teal-900/40'
+   275→                    : 'bg-muted'
+   276→                }`}
+   277→              >
+   278→                <Upload
+   279→                  className={`h-7 w-7 transition-colors ${
+   280→                    isDragOver
+   281→                      ? 'text-teal-600 dark:text-teal-400'
+   282→                      : 'text-muted-foreground'
+   283→                  }`}
+   284→                />
+   285→              </div>
+   286→              <div>
+   287→                <p className="font-semibold">{label}</p>
+   288→                <p className="mt-1 text-sm text-muted-foreground">
+   289→                  Drag & drop or click to upload
+   290→                </p>
+   291→                <p className="text-xs text-muted-foreground">PDF files only (max 50 MB)</p>
+   292→              </div>
+   293→            </motion.div>
+   294→          )}
+   295→        </AnimatePresence>
+   296→      </CardContent>
+   297→    </Card>
+   298→  );
+   299→}
+   300→
+   301→/** Loading progress indicator with step-by-step status */
+   302→function LoadingIndicator({ currentStep }: { currentStep: LoadingStepKey }) {
+   303→  const currentIndex = LOADING_STEPS.findIndex((s) => s.key === currentStep);
+   304→
+   305→  return (
+   306→    <motion.div
+   307→      initial={{ opacity: 0, y: 10 }}
+   308→      animate={{ opacity: 1, y: 0 }}
+   309→      exit={{ opacity: 0, y: -10 }}
+   310→      className="rounded-xl border bg-card p-6 shadow-sm"
+   311→    >
+   312→      <div className="flex items-center gap-3 mb-5">
+   313→        <Loader2 className="h-5 w-5 animate-spin text-teal-600 dark:text-teal-400" />
+   314→        <h3 className="font-semibold text-lg">Processing Documents</h3>
+   315→      </div>
+   316→
+   317→      <div className="space-y-3">
+   318→        {LOADING_STEPS.map((step, index) => {
+   319→          const isCompleted = index < currentIndex;
+   320→          const isCurrent = index === currentIndex;
+   321→          const isPending = index > currentIndex;
+   322→          const isLastStep = step.key === 'completed';
+   323→          const StepIcon = step.icon;
+   324→
+   325→          return (
+   326→            <div
+   327→              key={step.key}
+   328→              className={`flex items-center gap-3 transition-all duration-300 ${
+   329→                isPending ? 'opacity-40' : 'opacity-100'
+   330→              }`}
+   331→            >
+   332→              {/* Step indicator circle */}
+   333→              <div
+   334→                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors ${
+   335→                  isCompleted
+   336→                    ? 'bg-emerald-100 dark:bg-emerald-900/40'
+   337→                    : isCurrent
+   338→                      ? 'bg-teal-100 dark:bg-teal-900/40'
+   339→                      : 'bg-muted'
+   340→                }`}
+   341→              >
+   342→                {isCompleted ? (
+   343→                  <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+   344→                ) : isCurrent && isLastStep ? (
+   345→                  <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+   346→                ) : isCurrent ? (
+   347→                  <Loader2 className="h-4 w-4 animate-spin text-teal-600 dark:text-teal-400" />
+   348→                ) : (
+   349→                  <StepIcon className="h-3.5 w-3.5 text-muted-foreground" />
+   350→                )}
+   351→              </div>
+   352→
+   353→              {/* Step label */}
+   354→              <span
+   355→                className={`text-sm ${
+   356→                  isCurrent
+   357→                    ? 'font-semibold text-foreground'
+   358→                    : isCompleted
+   359→                      ? 'text-emerald-600 dark:text-emerald-400'
+   360→                      : 'text-muted-foreground'
+   361→                }`}
+   362→              >
+   363→                {step.label}
+   364→              </span>
+   365→
+   366→              {/* Connecting line (except last) */}
+   367→              {index < LOADING_STEPS.length - 1 && (
+   368→                <div className="flex-1" />
+   369→              )}
+   370→            </div>
+   371→          );
+   372→        })}
+   373→      </div>
+   374→    </motion.div>
+   375→  );
+   376→}
+   377→
+   378→/** Expandable card showing extraction results for one document */
+   379→function ExtractionResultCard({
+   380→  title,
+   381→  doc,
+   382→  defaultOpen = true,
+   383→}: {
+   384→  title: string;
+   385→  doc: DocumentUploadResponse;
+   386→  defaultOpen?: boolean;
+   387→}) {
+   388→  const [isOpen, setIsOpen] = useState(defaultOpen);
+   389→  const extraction = doc.extraction;
+   390→  const isSuccessful = extraction.success;
+   391→  const previewText = extraction.text
+   392→    ? extraction.text.length > PREVIEW_LENGTH
+   393→      ? extraction.text.slice(0, PREVIEW_LENGTH) + '...'
+   394→      : extraction.text
+   395→    : '';
+   396→
+   397→  return (
+   398→    <Card className="border shadow-sm overflow-hidden">
+   399→      {/* Header — always visible, clickable to toggle */}
+   400→      <div
+   401→        className="flex items-center justify-between p-4 sm:p-6 cursor-pointer hover:bg-muted/30 transition-colors"
+   402→        onClick={() => setIsOpen(!isOpen)}
+   403→      >
+   404→        <div className="flex items-center gap-3">
+   405→          <div
+   406→            className={`flex h-10 w-10 items-center justify-center rounded-lg ${
+   407→              isSuccessful
+   408→                ? 'bg-emerald-100 dark:bg-emerald-900/40'
+   409→                : 'bg-destructive/10'
+   410→            }`}
+   411→          >
+   412→            {isSuccessful ? (
+   413→              <FileText className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+   414→            ) : (
+   415→              <XCircle className="h-5 w-5 text-destructive" />
+   416→            )}
+   417→          </div>
+   418→          <div>
+   419→            <h3 className="font-semibold">{title}</h3>
+   420→            <p className="text-sm text-muted-foreground truncate max-w-[250px] sm:max-w-md">
+   421→              {doc.filename}
+   422→            </p>
+   423→          </div>
+   424→        </div>
+   425→
+   426→        <div className="flex items-center gap-3">
+   427→          <Badge
+   428→            variant={isSuccessful ? 'default' : 'destructive'}
+   429→            className={
+   430→              isSuccessful
+   431→                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 hover:bg-emerald-100'
+   432→                : ''
+   433→            }
+   434→          >
+   435→            {isSuccessful ? 'Extracted' : 'Failed'}
+   436→          </Badge>
+   437→          {isOpen ? (
+   438→            <ChevronUp className="h-5 w-5 text-muted-foreground" />
+   439→          ) : (
+   440→            <ChevronDown className="h-5 w-5 text-muted-foreground" />
+   441→          )}
+   442→        </div>
+   443→      </div>
+   444→
+   445→      {/* Expandable content */}
+   446→      <AnimatePresence>
+   447→        {isOpen && (
+   448→          <motion.div
+   449→            initial={{ height: 0, opacity: 0 }}
+   450→            animate={{ height: 'auto', opacity: 1 }}
+   451→            exit={{ height: 0, opacity: 0 }}
+   452→            transition={{ duration: 0.3 }}
+   453→          >
+   454→            <div className="px-4 sm:px-6 pb-4 sm:pb-6">
+   455→              <Separator className="mb-4" />
+   456→
+   457→              {isSuccessful ? (
+   458→                <>
+   459→                  {/* Stats row */}
+   460→                  <div className="grid grid-cols-3 gap-4 mb-4">
+   461→                    <div className="flex flex-col items-center p-3 rounded-lg bg-muted/50">
+   462→                      <FileText className="h-4 w-4 text-teal-600 dark:text-teal-400 mb-1" />
+   463→                      <span className="text-2xl font-bold">{extraction.pages}</span>
+   464→                      <span className="text-xs text-muted-foreground">Pages</span>
+   465→                    </div>
+   466→                    <div className="flex flex-col items-center p-3 rounded-lg bg-muted/50">
+   467→                      <Hash className="h-4 w-4 text-teal-600 dark:text-teal-400 mb-1" />
+   468→                      <span className="text-2xl font-bold">
+   469→                        {extraction.characters.toLocaleString()}
+   470→                      </span>
+   471→                      <span className="text-xs text-muted-foreground">Characters</span>
+   472→                    </div>
+   473→                    <div className="flex flex-col items-center p-3 rounded-lg bg-muted/50">
+   474→                      <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 mb-1" />
+   475→                      <span className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+   476→                        OK
+   477→                      </span>
+   478→                      <span className="text-xs text-muted-foreground">Status</span>
+   479→                    </div>
+   480→                  </div>
+   481→
+   482→                  {/* Text preview */}
+   483→                  <div>
+   484→                    <div className="flex items-center gap-2 mb-2">
+   485→                      <Eye className="h-4 w-4 text-muted-foreground" />
+   486→                      <span className="text-sm font-medium text-muted-foreground">
+   487→                        Text Preview
+   488→                      </span>
+   489→                      <Badge variant="outline" className="text-xs">
+   490→                        First {PREVIEW_LENGTH.toLocaleString()} characters
+   491→                      </Badge>
+   492→                    </div>
+   493→                    <div className="rounded-lg border bg-muted/30 p-4 max-h-64 overflow-y-auto">
+   494→                      <pre className="text-sm whitespace-pre-wrap font-mono leading-relaxed text-foreground">
+   495→                        {previewText}
+   496→                      </pre>
+   497→                    </div>
+   498→                  </div>
+   499→                </>
+   500→              ) : (
+   501→                /* Error state */
+   502→                <div className="flex items-start gap-3 rounded-lg border border-destructive/50 bg-destructive/5 p-4">
+   503→                  <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
+   504→                  <div>
+   505→                    <p className="font-semibold text-destructive">Extraction Failed</p>
+   506→                    <p className="text-sm text-muted-foreground mt-1">
+   507→                      {extraction.error || 'An unknown error occurred during text extraction.'}
+   508→                    </p>
+   509→                  </div>
+   510→                </div>
+   511→              )}
+   512→            </div>
+   513→          </motion.div>
+   514→        )}
+   515→      </AnimatePresence>
+   516→    </Card>
+   517→  );
+   518→}
+   519→
+   520→/** Sidebar showing project information */
+   521→function Sidebar() {
+   522→  return (
+   523→    <aside className="hidden lg:flex flex-col w-72 border-r bg-muted/30 p-6 gap-6">
+   524→      {/* Brand */}
+   525→      <div className="flex items-center gap-3">
+   526→        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-teal-600 text-white">
+   527→          <Scale className="h-5 w-5" />
+   528→        </div>
+   529→        <div>
+   530→          <h2 className="font-bold text-sm leading-tight">Labour Law</h2>
+   531→          <p className="text-xs text-muted-foreground">Change Analyzer</p>
+   532→        </div>
+   533→      </div>
+   534→
+   535→      <Separator />
+   536→
+   537→      {/* Description */}
+   538→      <p className="text-sm text-muted-foreground leading-relaxed">
+   539→        {PROJECT_INFO.description}
+   540→      </p>
+   541→
+   542→      <Separator />
+   543→
+   544→      {/* Features */}
+   545→      <div className="flex flex-col gap-4">
+   546→        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+   547→          Key Features
+   548→        </h3>
+   549→        {PROJECT_INFO.features.map((feat) => (
+   550→          <div key={feat.label} className="flex items-start gap-3">
+   551→            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-teal-100 dark:bg-teal-900/30">
+   552→              <feat.icon className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+   553→            </div>
+   554→            <div>
+   555→              <p className="text-sm font-medium">{feat.label}</p>
+   556→              <p className="text-xs text-muted-foreground">{feat.desc}</p>
+   557→            </div>
+   558→          </div>
+   559→        ))}
+   560→      </div>
+   561→
+   562→      <Separator />
+   563→
+   564→      {/* Tech Stack */}
+   565→      <div className="flex flex-col gap-3">
+   566→        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+   567→          Tech Stack
+   568→        </h3>
+   569→        <div className="flex flex-wrap gap-2">
+   570→          {PROJECT_INFO.techStack.map((tech) => (
+   571→            <Badge key={tech} variant="secondary" className="text-xs">
+   572→              {tech}
+   573→            </Badge>
+   574→          ))}
+   575→        </div>
+   576→      </div>
+   577→
+   578→      {/* Spacer pushes version to bottom */}
+   579→      <div className="mt-auto">
+   580→        <Separator className="mb-4" />
+   581→        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+   582→          <FileBadge className="h-3.5 w-3.5" />
+   583→          <span>Version {PROJECT_INFO.version}</span>
+   584→        </div>
+   585→      </div>
+   586→    </aside>
+   587→  );
+   588→}
+   589→
+   590→// ─── Main Page ─────────────────────────────────────────────────────────────────────
+   591→
+   592→export default function Home() {
+   593→  const [oldFile, setOldFile] = useState<UploadedFile | null>(null);
+   594→  const [newFile, setNewFile] = useState<UploadedFile | null>(null);
+   595→  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+   596→
+   597→  // Loading & results state
+   598→  const [isLoading, setIsLoading] = useState(false);
+   599→  const [loadingStep, setLoadingStep] = useState<LoadingStepKey>('uploading');
+   600→  const [uploadResult, setUploadResult] = useState<UploadResponse | null>(null);
+   601→
+   602→  const bothUploaded = !!(oldFile && newFile);
+   603→
+   604→  /** Validate and set an uploaded file */
+   605→  const handleFileUpload = useCallback(
+   606→    (slot: 'old' | 'new') => (file: File) => {
+   607→      setErrorMsg(null);
+   608→      // Clear previous results when files change
+   609→      setUploadResult(null);
+   610→
+   611→      // Validate type
+   612→      if (file.type !== ACCEPTED_TYPE && !file.name.toLowerCase().endsWith('.pdf')) {
+   613→        setErrorMsg('Only PDF files are accepted. Please upload a valid PDF document.');
+   614→        return;
+   615→      }
+   616→
+   617→      // Validate size
+   618→      if (file.size > MAX_FILE_SIZE) {
+   619→        setErrorMsg(`File size exceeds the 50 MB limit. Your file is ${formatFileSize(file.size)}.`);
+   620→        return;
+   621→      }
+   622→
+   623→      const uploaded: UploadedFile = {
+   624→        file,
+   625→        name: file.name,
+   626→        size: file.size,
+   627→        uploadedAt: new Date(),
+   628→      };
+   629→
+   630→      if (slot === 'old') setOldFile(uploaded);
+   631→      else setNewFile(uploaded);
+   632→    },
+   633→    []
+   634→  );
+   635→
+   636→  /** Send both PDFs to the FastAPI backend for extraction */
+   637→  const handleAnalyze = useCallback(async () => {
+   638→    if (!oldFile || !newFile) return;
+   639→
+   640→    setErrorMsg(null);
+   641→    setUploadResult(null);
+   642→    setIsLoading(true);
+   643→
+   644→    // Start the loading step animation
+   645→    const loader = createLoadingSequence(setLoadingStep);
+   646→    loader.start();
+   647→
+   648→    try {
+   649→      // Build multipart form data
+   650→      const formData = new FormData();
+   651→      formData.append('old_document', oldFile.file, oldFile.name);
+   652→      formData.append('new_document', newFile.file, newFile.name);
+   653→
+   654→      // Call the Next.js API proxy which forwards to the FastAPI backend
+   655→      const response = await fetch(EXTRACT_API, {
+   656→        method: 'POST',
+   657→        body: formData,
+   658→      });
+   659→
+   660→      const data: UploadResponse = await response.json();
+   661→
+   662→      if (!response.ok) {
+   663→        setErrorMsg(
+   664→          data.error || `Server error: ${response.status} ${response.statusText}`
+   665→        );
+   666→        loader.cancel();
+   667→        setLoadingStep('uploading');
+   668→        setIsLoading(false);
+   669→        return;
+   670→      }
+   671→
+   672→      // Wait briefly for the loading animation to complete its final step
+   673→      await new Promise((resolve) => setTimeout(resolve, 800));
+   674→
+   675→      // Set result
+   676→      if (data.success) {
+   677→        setUploadResult(data);
+   678→      } else {
+   679→        setErrorMsg(data.error || 'Upload completed with errors.');
+   680→        if (data.old_document || data.new_document) {
+   681→          setUploadResult(data);
+   682→        }
+   683→      }
+   684→    } catch (err) {
+   685→      setErrorMsg(
+   686→        `Failed to connect to the backend server. Please ensure the service is running. Error: ${err instanceof Error ? err.message : 'Unknown error'}`
+   687→      );
+   688→      loader.cancel();
+   689→      setLoadingStep('uploading');
+   690→    } finally {
+   691→      loader.cancel();
+   692→      setIsLoading(false);
+   693→    }
+   694→  }, [oldFile, newFile]);
+   695→
+   696→  /** Reset everything for a new analysis */
+   697→  const handleReset = useCallback(() => {
+   698→    setOldFile(null);
+   699→    setNewFile(null);
+   700→    setUploadResult(null);
+   701→    setErrorMsg(null);
+   702→    setLoadingStep('uploading');
+   703→  }, []);
+   704→
+   705→  // Determine if we have results to show
+   706→  const hasResults = uploadResult !== null;
+   707→  const hasOldResult = uploadResult?.old_document !== null;
+   708→  const hasNewResult = uploadResult?.new_document !== null;
+   709→
+   710→  return (
+   711→    <div className="min-h-screen flex flex-col bg-background">
+   712→      <div className="flex flex-1">
+   713→        {/* Sidebar — desktop only */}
+   714→        <Sidebar />
+   715→
+   716→        {/* Main content area */}
+   717→        <main className="flex-1 flex flex-col">
+   718→          {/* ── Hero Section ────────────────────────────────────────────── */}
+   719→          <section className="relative overflow-hidden">
+   720→            {/* Background gradient overlay */}
+   721→            <div className="absolute inset-0 bg-gradient-to-br from-teal-600/10 via-transparent to-amber-500/10 pointer-events-none" />
+   722→
+   723→            {/* Hero illustration */}
+   724→            <div className="relative w-full h-48 sm:h-56 md:h-64 overflow-hidden">
+   725→              <img
+   726→                src="/hero-illustration.png"
+   727→                alt="AI Labour Law Change Analyzer illustration"
+   728→                className="w-full h-full object-cover opacity-30"
+   729→              />
+   730→              <div className="absolute inset-0 bg-gradient-to-t from-background via-background/60 to-transparent" />
+   731→            </div>
+   732→
+   733→            {/* Hero text overlaid */}
+   734→            <div className="relative -mt-20 sm:-mt-28 px-6 sm:px-12 pb-8">
+   735→              <motion.div
+   736→                initial={{ opacity: 0, y: 20 }}
+   737→                animate={{ opacity: 1, y: 0 }}
+   738→                transition={{ duration: 0.6 }}
+   739→                className="max-w-2xl"
+   740→              >
+   741→                <Badge variant="secondary" className="mb-4">
+   742→                  <Zap className="mr-1 h-3 w-3" />
+   743→                  AI-Powered Analysis
+   744→                </Badge>
+   745→                <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight text-foreground">
+   746→                  AI Labour Law
+   747→                  <br />
+   748→                  <span className="text-teal-600 dark:text-teal-400">Change Analyzer</span>
+   749→                </h1>
+   750→                <p className="mt-4 text-base sm:text-lg text-muted-foreground leading-relaxed max-w-xl">
+   751→                  Automatically compare labour law documents, detect amendments, and generate
+   752→                  compliance summaries using AI.
+   753→                </p>
+   754→              </motion.div>
+   755→            </div>
+   756→          </section>
+   757→
+   758→          {/* ── Upload Section ──────────────────────────────────────────── */}
+   759→          <section className="px-6 sm:px-12 py-8">
+   760→            <motion.div
+   761→              initial={{ opacity: 0, y: 20 }}
+   762→              animate={{ opacity: 1, y: 0 }}
+   763→              transition={{ duration: 0.6, delay: 0.2 }}
+   764→            >
+   765→              <div className="flex items-center gap-2 mb-6">
+   766→                <BookOpen className="h-5 w-5 text-teal-600 dark:text-teal-400" />
+   767→                <h2 className="text-xl font-semibold">Upload Documents</h2>
+   768→              </div>
+   769→
+   770→              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+   771→                <UploadZone
+   772→                  label="Upload Old Labour Law"
+   773→                  uploadedFile={oldFile}
+   774→                  onFileSelected={handleFileUpload('old')}
+   775→                  onClear={() => {
+   776→                    setOldFile(null);
+   777→                    setUploadResult(null);
+   778→                  }}
+   779→                  disabled={isLoading}
+   780→                />
+   781→                <UploadZone
+   782→                  label="Upload New Labour Law"
+   783→                  uploadedFile={newFile}
+   784→                  onFileSelected={handleFileUpload('new')}
+   785→                  onClear={() => {
+   786→                    setNewFile(null);
+   787→                    setUploadResult(null);
+   788→                  }}
+   789→                  disabled={isLoading}
+   790→                />
+   791→              </div>
+   792→
+   793→              {/* Error message */}
+   794→              <AnimatePresence>
+   795→                {errorMsg && (
+   796→                  <motion.div
+   797→                    initial={{ opacity: 0, height: 0 }}
+   798→                    animate={{ opacity: 1, height: 'auto' }}
+   799→                    exit={{ opacity: 0, height: 0 }}
+   800→                    className="mt-4 flex items-center gap-2 rounded-lg border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+   801→                  >
+   802→                    <AlertCircle className="h-4 w-4 shrink-0" />
+   803→                    {errorMsg}
+   804→                  </motion.div>
+   805→                )}
+   806→              </AnimatePresence>
+   807→
+   808→              {/* Upload status hint */}
+   809→              {!hasResults && !isLoading && (
+   810→                <div className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
+   811→                  <Info className="h-4 w-4" />
+   812→                  <span>
+   813→                    {bothUploaded
+   814→                      ? 'Both documents uploaded — ready to analyze!'
+   815→                      : 'Upload both the old and new labour law PDFs to enable analysis.'}
+   816→                  </span>
+   817→                </div>
+   818→              )}
+   819→            </motion.div>
+   820→          </section>
+   821→
+   822→          {/* ── Analyze Button ──────────────────────────────────────────── */}
+   823→          <section className="px-6 sm:px-12 py-6">
+   824→            <motion.div
+   825→              initial={{ opacity: 0, y: 20 }}
+   826→              animate={{ opacity: 1, y: 0 }}
+   827→              transition={{ duration: 0.6, delay: 0.4 }}
+   828→              className="flex flex-col sm:flex-row items-center gap-4"
+   829→            >
+   830→              <TooltipProvider>
+   831→                <Tooltip>
+   832→                  <TooltipTrigger asChild>
+   833→                    <div>
+   834→                      <Button
+   835→                        size="lg"
+   836→                        disabled={!bothUploaded || isLoading}
+   837→                        onClick={handleAnalyze}
+   838→                        className="gap-2 px-8 text-base font-semibold bg-teal-600 hover:bg-teal-700 text-white disabled:opacity-50"
+   839→                      >
+   840→                        {isLoading ? (
+   841→                          <>
+   842→                            <Loader2 className="h-5 w-5 animate-spin" />
+   843→                            Processing...
+   844→                          </>
+   845→                        ) : (
+   846→                          <>
+   847→                            <Scale className="h-5 w-5" />
+   848→                            Analyze Changes
+   849→                            <ArrowRight className="h-4 w-4" />
+   850→                          </>
+   851→                        )}
+   852→                      </Button>
+   853→                    </div>
+   854→                  </TooltipTrigger>
+   855→                  <TooltipContent>
+   856→                    {isLoading
+   857→                      ? 'Processing your documents...'
+   858→                      : bothUploaded
+   859→                        ? 'Click to start AI-powered comparison'
+   860→                        : 'Upload both PDF documents to enable analysis'}
+   861→                  </TooltipContent>
+   862→                </Tooltip>
+   863→              </TooltipProvider>
+   864→
+   865→              {hasResults && (
+   866→                <Button
+   867→                  variant="outline"
+   868→                  size="lg"
+   869→                  onClick={handleReset}
+   870→                  className="gap-2"
+   871→                >
+   872→                  <Upload className="h-4 w-4" />
+   873→                  New Analysis
+   874→                </Button>
+   875→              )}
+   876→
+   877→              {!bothUploaded && !isLoading && !hasResults && (
+   878→                <p className="text-sm text-muted-foreground">
+   879→                  Upload both documents to enable the Analyze button.
+   880→                </p>
+   881→              )}
+   882→            </motion.div>
+   883→          </section>
+   884→
+   885→          {/* ── Loading Indicator ───────────────────────────────────────── */}
+   886→          <AnimatePresence>
+   887→            {isLoading && (
+   888→              <section className="px-6 sm:px-12 py-4">
+   889→                <LoadingIndicator currentStep={loadingStep} />
+   890→              </section>
+   891→            )}
+   892→          </AnimatePresence>
+   893→
+   894→          {/* ── Extraction Results ──────────────────────────────────────── */}
+   895→          <AnimatePresence>
+   896→            {hasResults && !isLoading && (
+   897→              <motion.section
+   898→                initial={{ opacity: 0, y: 20 }}
+   899→                animate={{ opacity: 1, y: 0 }}
+   900→                exit={{ opacity: 0, y: -10 }}
+   901→                transition={{ duration: 0.5 }}
+   902→                className="px-6 sm:px-12 py-4"
+   903→              >
+   904→                <div className="flex items-center gap-2 mb-6">
+   905→                  <FileSearch className="h-5 w-5 text-teal-600 dark:text-teal-400" />
+   906→                  <h2 className="text-xl font-semibold">Extraction Results</h2>
+   907→                </div>
+   908→
+   909→                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+   910→                  {/* Old document results */}
+   911→                  {hasOldResult && uploadResult.old_document && (
+   912→                    <ExtractionResultCard
+   913→                      title="Old Labour Law"
+   914→                      doc={uploadResult.old_document}
+   915→                      defaultOpen={true}
+   916→                    />
+   917→                  )}
+   918→
+   919→                  {/* New document results */}
+   920→                  {hasNewResult && uploadResult.new_document && (
+   921→                    <ExtractionResultCard
+   922→                      title="New Labour Law"
+   923→                      doc={uploadResult.new_document}
+   924→                      defaultOpen={true}
+   925→                    />
+   926→                  )}
+   927→                </div>
+   928→
+   929→                {/* Summary of extraction */}
+   930→                {uploadResult.success && (
+   931→                  <motion.div
+   932→                    initial={{ opacity: 0 }}
+   933→                    animate={{ opacity: 1 }}
+   934→                    transition={{ delay: 0.3 }}
+   935→                    className="mt-6 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/30 px-4 py-3"
+   936→                  >
+   937→                    <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+   938→                    <div>
+   939→                      <p className="font-semibold text-emerald-700 dark:text-emerald-300">
+   940→                        Text Extraction Complete
+   941→                      </p>
+   942→                      <p className="text-sm text-emerald-600 dark:text-emerald-400">
+   943→                        Both documents have been successfully processed. AI comparison will be
+   944→                        available in the next phase.
+   945→                      </p>
+   946→                    </div>
+   947→                  </motion.div>
+   948→                )}
+   949→              </motion.section>
+   950→            )}
+   951→          </AnimatePresence>
+   952→
+   953→          {/* ── How It Works ────────────────────────────────────────────── */}
+   954→          {!hasResults && !isLoading && (
+   955→            <section className="px-6 sm:px-12 py-8">
+   956→              <motion.div
+   957→                initial={{ opacity: 0, y: 20 }}
+   958→                animate={{ opacity: 1, y: 0 }}
+   959→                transition={{ duration: 0.6, delay: 0.5 }}
+   960→              >
+   961→                <h2 className="text-xl font-semibold mb-6">How It Works</h2>
+   962→                <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+   963→                  {[
+   964→                    {
+   965→                      step: '1',
+   966→                      title: 'Upload PDFs',
+   967→                      desc: 'Upload the old and new versions of your labour law document.',
+   968→                      icon: Upload,
+   969→                    },
+   970→                    {
+   971→                      step: '2',
+   972→                      title: 'AI Analysis',
+   973→                      desc: 'Our AI compares both documents, detecting every addition, deletion, and modification.',
+   974→                      icon: Zap,
+   975→                    },
+   976→                    {
+   977→                      step: '3',
+   978→                      title: 'Compliance Report',
+   979→                      desc: 'Receive a detailed compliance report with impact levels and recommended actions.',
+   980→                      icon: Shield,
+   981→                    },
+   982→                  ].map((item) => (
+   983→                    <Card key={item.step} className="border bg-card">
+   984→                      <CardContent className="p-6">
+   985→                        <div className="flex items-center gap-3 mb-3">
+   986→                          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-teal-100 dark:bg-teal-900/30 text-teal-700 dark:text-teal-300 font-bold text-sm">
+   987→                            {item.step}
+   988→                          </div>
+   989→                          <h3 className="font-semibold">{item.title}</h3>
+   990→                        </div>
+   991→                        <p className="text-sm text-muted-foreground leading-relaxed">
+   992→                          {item.desc}
+   993→                        </p>
+   994→                      </CardContent>
+   995→                    </Card>
+   996→                  ))}
+   997→                </div>
+   998→              </motion.div>
+   999→            </section>
+  1000→          )}
+  1001→
+  1002→          {/* Spacer pushes footer to bottom when content is short */}
+  1003→          <div className="flex-1" />
+  1004→
+  1005→          {/* ── Footer ──────────────────────────────────────────────────── */}
+  1006→          <footer className="mt-auto border-t bg-muted/30 px-6 sm:px-12 py-4">
+  1007→            <div className="flex flex-col sm:flex-row items-center justify-between gap-2 text-sm text-muted-foreground">
+  1008→              <div className="flex items-center gap-2">
+  1009→                <Scale className="h-4 w-4" />
+  1010→                <span>AI Labour Law Change Analyzer</span>
+  1011→              </div>
+  1012→              <span>Version {PROJECT_INFO.version}</span>
+  1013→            </div>
+  1014→          </footer>
+  1015→        </main>
+  1016→      </div>
+  1017→    </div>
+  1018→  );
+  1019→}
+  1020→

@@ -66,3 +66,58 @@ Stage Summary:
 - Error handling covers all edge cases (corrupted, encrypted, scanned, empty PDFs)
 - FastAPI backend available as standalone service or via subprocess calls
 - Lint clean, no console errors, responsive on mobile and desktop
+
+---
+Task ID: 3
+Agent: Main Orchestrator
+Task: Phase 3 — Document Comparison Engine (No AI)
+
+Work Log:
+- Implemented utils/comparer.py with full three-stage comparison engine:
+  - Stage 1: Section splitting (heading detection, paragraph fallback, full document fallback)
+  - Stage 2: Text normalization (whitespace collapse, blank line normalization, punctuation preservation)
+  - Stage 3: Change detection using difflib.SequenceMatcher (greedy matching, combined similarity 40% title + 60% content)
+  - Classifies changes as Added, Removed, Modified, or Unchanged
+  - CLI interface: --old-file/--new-file or --stdin for JSON input
+  - Edge case handling: empty documents, identical documents, single-sided comparisons
+- Added comparison models to backend/models/__init__.py:
+  - CompareRequest, ComparisonSummary, ChangeEntry, CompareResponse Pydantic models
+- Created backend/services/comparison_service.py wrapping comparer utility
+- Created backend/routes/compare.py with POST /compare endpoint
+- Updated backend/main.py to register compare router
+- Created src/app/api/compare/route.ts (Next.js API route):
+  - Receives old_text and new_text in JSON body
+  - Writes to temp files, calls Python comparer subprocess
+  - Returns structured comparison JSON
+  - Cleanup of temp files after processing
+- Updated frontend page.tsx with complete comparison UI:
+  - New TypeScript interfaces: ComparisonSummary, ChangeEntry, CompareResponse, ChangeFilter
+  - Automatic comparison after successful extraction
+  - Comparison summary with colored stat cards (Added=green, Removed=red, Modified=amber, Unchanged=gray)
+  - Expandable change cards with section name, change type badge, old/new text diff
+  - Search bar for filtering by section name or content
+  - Filter buttons (All, Added, Removed, Modified) with counts
+  - JSON export button for downloading comparison results
+  - Comparison loading indicator
+  - Error handling for comparison failures
+  - Updated How It Works section (Compare Documents, Review & Export)
+  - Updated sidebar features (Smart Comparison, difflib in tech stack)
+  - Version bumped to 3.0
+- Updated README.md with Phase 3 documentation:
+  - Comparison engine algorithm details (3 stages)
+  - JSON structure examples
+  - API endpoints documentation
+  - Updated feature table, architecture diagram, project structure
+  - Updated How It Works workflow
+  - Updated Phase Status
+- Bug fix: Fixed _split_by_headings to include heading text in section content (was empty for heading-only sections)
+- Verified full pipeline with test labour law PDFs (old vs new law)
+- All lint checks pass, no console errors
+
+Stage Summary:
+- Full comparison pipeline working: Frontend → Next.js API → Python subprocess → difflib → JSON response
+- Comparison correctly detects additions, removals, modifications, and unchanged sections
+- Search and filter functionality working
+- JSON export working
+- FastAPI backend has /compare endpoint available for standalone mode
+- End-to-end verified with Agent Browser: upload → extract → compare → search → filter → export
