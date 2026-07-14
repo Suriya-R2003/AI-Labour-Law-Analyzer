@@ -12,3 +12,9 @@ pdfplumber>=0.10.0          # PDF text extraction (preferred over PyMuPDF)
 
 # Data Validation
 pydantic>=2.0.0             # Data validation and serialization (bundled with FastAPI)
+
+# Report Generation
+reportlab>=5.0.0            # PDF report generation
+python-docx>=1.0.0          # DOCX (Microsoft Word) report generation
+matplotlib>=3.8.0           # Chart rendering for report dashboard snapshots
+Pillow>=10.0.0              # Image processing support for charts

@@ -35,8 +35,17 @@ The **AI Labour Law Change Analyzer** is a web application designed to help lega
 | **Executive Insights** | AI-generated highlights: top changes, risks, workload | ✅ Phase 5 |
 | **Interactive Filtering** | Click KPI/dept/risk/chart to filter change list | ✅ Phase 5 |
 | **Dashboard Export** | Export dashboard analytics as JSON | ✅ Phase 5 |
-| **Compliance Report** | Generate detailed compliance summary reports | 🔜 Phase 6 |
-| **Report Export** | Export reports as PDF, HTML, or Markdown | 🔜 Phase 6 |
+| **PDF Report Generation** | Generate professional PDF compliance reports using ReportLab | ✅ Phase 6 |
+| **DOCX Report Generation** | Generate Microsoft Word compliance reports using python-docx | ✅ Phase 6 |
+| **Cover Page** | Company name, report ID, analysis date, version, UUID | ✅ Phase 6 |
+| **Executive Summary** | AI summary, overall risk, compliance score, change count in report | ✅ Phase 6 |
+| **Dashboard Snapshot** | Embedded charts (risk, department, urgency, categories, score) in report | ✅ Phase 6 |
+| **Detailed Change Analysis** | Per-change section with old/new text, AI explanation, risk, urgency | ✅ Phase 6 |
+| **Compliance Checklist** | Checkbox-formatted checklist in report | ✅ Phase 6 |
+| **Executive Recommendations** | Action plan grouped by Immediate/Within 30 Days/Future | ✅ Phase 6 |
+| **Report Appendix** | Comparison summary, system info, document statistics | ✅ Phase 6 |
+| **Report History** | View, download, and delete previously generated reports | ✅ Phase 6 |
+| **Auto-Download** | Reports automatically download after generation | ✅ Phase 6 |
 
 ## Tech Stack
 
@@ -54,6 +63,9 @@ The **AI Labour Law Change Analyzer** is a web application designed to help lega
 - **PDF Processing**: pdfplumber
 - **Comparison Engine**: difflib (Python standard library)
 - **Data Validation**: Pydantic v2
+- **PDF Reports**: ReportLab
+- **DOCX Reports**: python-docx
+- **Chart Rendering**: matplotlib (for report dashboard snapshots)
 
 ### AI
 - **Model**: GLM (via z-ai-web-dev-sdk)
@@ -87,6 +99,8 @@ The **AI Labour Law Change Analyzer** is a web application designed to help lega
                       /api/extract
                       /api/compare
                       /api/analyze
+                      /api/generate-report
+                      /api/reports
 
 ┌─────────────────────────────────────────────────────────────────┐
 │                     Executive Dashboard                          │
@@ -97,6 +111,18 @@ The **AI Labour Law Change Analyzer** is a web application designed to help lega
 │  │Categories│ │Urgency   │ │Insights  │ │ Interactive      │   │
 │  │Chart     │ │Timeline  │ │Panel     │ │ Filtering        │   │
 │  └──────────┘ └──────────┘ └──────────┘ └──────────────────┘   │
+└─────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────┐
+│                   Report Generator (Phase 6)                     │
+│  ┌──────────────────┐  ┌──────────────────┐  ┌──────────────┐  │
+│  │  PDF ReportLab   │  │  DOCX python-docx│  │  Matplotlib  │  │
+│  │  Professional    │  │  Word Document   │  │  Chart Images│  │
+│  └──────────────────┘  └──────────────────┘  └──────────────┘  │
+│  ┌──────────────────────────────────────────────────────────┐   │
+│  │  Cover → Executive Summary → Dashboard → Changes →      │   │
+│  │  Checklist → Recommendations → Appendix                  │   │
+│  └──────────────────────────────────────────────────────────┘   │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -114,6 +140,9 @@ The **AI Labour Law Change Analyzer** is a web application designed to help lega
 11. Frontend displays Executive Dashboard with KPI cards, charts, and compliance score
 12. Interactive filtering: click any chart element or KPI card to filter the change list
 13. Detailed AI analysis section shows per-change risk, urgency, and recommendations
+14. Generate compliance reports in PDF and/or DOCX format
+15. Reports are auto-downloaded and stored in data/reports/
+16. Report history allows viewing, downloading, and deleting past reports
 
 ## AI Workflow
 
@@ -255,8 +284,12 @@ Documents are split into logical sections using:
 │   │       │   └── route.ts      # PDF upload & extraction API endpoint
 │   │       ├── compare/
 │   │       │   └── route.ts      # Document comparison API endpoint
-│   │       └── analyze/
-│   │           └── route.ts      # AI compliance analysis API endpoint (GLM)
+│   │       ├── analyze/
+│   │       │   └── route.ts      # AI compliance analysis API endpoint (GLM)
+│   │       ├── generate-report/
+│   │       │   └── route.ts      # Report generation API endpoint
+│   │       └── reports/
+│   │           └── route.ts      # Report history, download, delete API endpoint
 │   ├── components/
 │   │   ├── ui/                   # shadcn/ui components
 │   │   └── dashboard.tsx         # Executive Dashboard components (KPI, charts, score, insights)
@@ -272,11 +305,13 @@ Documents are split into logical sections using:
 │   ├── routes/
 │   │   ├── upload.py             # Upload endpoint
 │   │   ├── compare.py            # Compare endpoint
-│   │   └── analyze.py            # AI analyze endpoint
+│   │   ├── analyze.py            # AI analyze endpoint
+│   │   └── report.py             # Report generation & history endpoint
 │   ├── services/
 │   │   ├── pdf_service.py        # PDF processing service
 │   │   ├── comparison_service.py # Document comparison service
-│   │   └── glm_service.py        # GLM AI compliance analysis service
+│   │   ├── glm_service.py        # GLM AI compliance analysis service
+│   │   └── report_service.py     # PDF/DOCX report generation service
 │   ├── models/
 │   │   └── __init__.py           # Pydantic data models
 │   └── .venv/                    # Python virtual environment
@@ -362,6 +397,8 @@ bun run db:push
 7. **Detailed Analysis**: Review AI-powered explanations, business impacts, risk badges, urgency classifications, and recommended actions for each change
 8. **Compliance Checklist**: Follow the generated checklist for compliance actions
 9. **Export**: Download comparison results or dashboard analytics as structured JSON
+10. **Generate Report**: Create professional PDF/DOCX compliance reports with company name, charts, and detailed analysis
+11. **Report History**: View, download, and delete previously generated reports
 
 ## Executive Dashboard
 
@@ -409,6 +446,70 @@ Changes are automatically classified into categories based on keyword matching a
 | Contracts | contract, employment, termination, notice, probation |
 | Compliance | compliance, regulation, filing, penalty, audit |
 | Other | Anything not matching the above |
+
+## Enterprise Compliance Report Generator
+
+### Report Architecture
+
+Reports are generated entirely on the backend using Python:
+- **PDF Generation**: ReportLab creates professional PDF documents with custom styles, tables, charts, and color-coded risk indicators
+- **DOCX Generation**: python-docx creates Microsoft Word documents with tables, headings, and embedded chart images
+- **Chart Rendering**: matplotlib renders dashboard charts (risk distribution, department impact, urgency, categories, compliance score) as PNG images, which are embedded in both PDF and DOCX reports
+- **Storage**: Generated reports are stored in `data/reports/` with filenames containing unique report IDs
+
+### Report Sections
+
+1. **Cover Page** — Company name, report title, analysis date, generated timestamp, application version, report ID (UUID)
+2. **Executive Summary** — AI-generated summary, overall risk level (color-coded), compliance score, number of detected changes
+3. **Dashboard Snapshot** — KPI summary table, risk distribution pie chart, department impact bar chart, urgency breakdown, change categories chart, compliance score gauge
+4. **Detailed Change Analysis** — Per-change cards with section name, old/new text, AI explanation, business impact, risk level, urgency, affected departments, recommended actions
+5. **Compliance Checklist** — Checkbox-formatted items for compliance actions
+6. **Executive Recommendations** — Action plan grouped by: Immediate, Within 30 Days, Future
+7. **Appendix** — Comparison summary table, system information, document statistics
+
+### API Endpoints
+
+#### POST /api/generate-report
+Generate a compliance report in PDF, DOCX, or both formats.
+
+**Request**:
+```json
+{
+  "company_name": "Acme Corporation",
+  "format": "both",
+  "compare_data": { "summary": {...}, "changes": [...] },
+  "analyze_data": { "overall_summary": "...", "changes": [...], ... }
+}
+```
+
+**Response**:
+```json
+{
+  "success": true,
+  "report_id": "7f6b70c0",
+  "generated_at": "2026-07-14T06:12:10+00:00",
+  "company_name": "Acme Corporation",
+  "files": [
+    { "format": "pdf", "filename": "compliance-report-7f6b70c0.pdf", "size": 105509 },
+    { "format": "docx", "filename": "compliance-report-7f6b70c0.docx", "size": 127520 }
+  ]
+}
+```
+
+#### GET /api/reports
+List all generated reports.
+
+#### GET /api/reports?download=filename
+Download a specific report file.
+
+#### DELETE /api/reports?filename=filename
+Delete a specific report file.
+
+### Error Handling
+- Missing AI analysis data → 400 error with clear message
+- Missing comparison data → 400 error with clear message
+- Report generation failure → 500 error with error details
+- File not found (download/delete) → 404 error
 
 ## Supported PDF Files
 
@@ -489,11 +590,21 @@ Changes are automatically classified into categories based on keyword matching a
 - [x] Responsive layout (mobile and desktop)
 - [x] Dark/light theme support via existing theme system
 
-### 🔜 Phase 6 — Reporting
-- [ ] Compliance report generation using ReportLab
-- [ ] Report export (PDF/HTML/Markdown)
-- [ ] Visual change highlighting
-- [ ] Historical comparison tracking with SQLite database
+### ✅ Phase 6 — Enterprise Compliance Report Generator
+- [x] Report service (`backend/services/report_service.py`) — PDF (ReportLab) + DOCX (python-docx) generation
+- [x] Chart rendering with matplotlib (risk distribution, department impact, urgency, categories, compliance score gauge)
+- [x] FastAPI `/generate-report` endpoint with Pydantic validation
+- [x] FastAPI `/reports` endpoint (list history), `/reports/{filename}/download`, `/reports/{filename}` (DELETE)
+- [x] Next.js API route `/api/generate-report` calling Python subprocess
+- [x] Next.js API route `/api/reports` (GET for listing/download, DELETE for removal)
+- [x] Frontend: Generate Report section (company name input, PDF/DOCX/Both selection, generate button, progress)
+- [x] Frontend: Report History section (list reports with download/delete, refresh, empty state)
+- [x] Report content: Cover page, Executive Summary, Dashboard Snapshot, Detailed Change Analysis, Compliance Checklist, Executive Recommendations, Appendix
+- [x] Auto-download generated reports immediately after creation
+- [x] Reports stored in `data/reports/` directory
+- [x] Error handling for missing AI analysis, missing comparison, and generation failures
+- [x] Professional corporate styling: color-coded risk indicators, table formatting, page structure
+- [x] Updated README documentation
 
 ## Python Dependencies
 
@@ -503,6 +614,10 @@ uvicorn>=0.23.0           # ASGI server
 python-multipart>=0.0.6   # Multipart form data parsing
 pdfplumber>=0.10.0        # PDF text extraction
 pydantic>=2.0.0           # Data validation
+reportlab>=5.0.0          # PDF report generation
+python-docx>=1.0.0        # DOCX (Microsoft Word) report generation
+matplotlib>=3.8.0         # Chart rendering for report dashboard snapshots
+Pillow>=10.0.0            # Image processing support for charts
 ```
 
 ## License
@@ -511,4 +626,4 @@ MIT
 
 ---
 
-*Version 5.0 — AI Labour Law Change Analyzer*
+*Version 6.0 — AI Labour Law Change Analyzer*

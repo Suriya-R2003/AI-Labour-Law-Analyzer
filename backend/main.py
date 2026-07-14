@@ -19,6 +19,7 @@ from .config import CORS_ORIGINS, HOST, PORT
 from .routes.upload import router as upload_router
 from .routes.compare import router as compare_router
 from .routes.analyze import router as analyze_router
+from .routes.report import router as report_router
 
 # ─── Application Setup ───────────────────────────────────────────────────────────
 
@@ -49,6 +50,7 @@ app.add_middleware(
 app.include_router(upload_router)
 app.include_router(compare_router)
 app.include_router(analyze_router)
+app.include_router(report_router)
 
 
 # ─── Health Check ─────────────────────────────────────────────────────────────────
@@ -79,5 +81,7 @@ async def root():
             "upload": "POST /upload",
             "compare": "POST /compare",
             "analyze": "POST /analyze",
+            "generate-report": "POST /generate-report",
+            "reports": "GET /reports",
         },
     }

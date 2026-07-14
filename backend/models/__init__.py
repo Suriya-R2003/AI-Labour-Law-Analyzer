@@ -143,6 +143,76 @@ class AnalyzeResponse(BaseModel):
     error: Optional[str] = Field(None, description="Error message if analysis failed")
 
 
+# ─── Report Models ─────────────────────────────────────────────────────────────────
+
+
+class ReportRequest(BaseModel):
+    """Request body for the /generate-report endpoint."""
+
+    company_name: str = Field(
+        default="Organization",
+        description="Company name for the report cover page",
+    )
+    format: str = Field(
+        default="both",
+        description="Report format: 'pdf', 'docx', or 'both'",
+    )
+    compare_data: dict = Field(
+        ..., description="Comparison results from the comparison engine",
+    )
+    analyze_data: dict = Field(
+        ..., description="AI analysis results from GLM",
+    )
+
+
+class GeneratedFile(BaseModel):
+    """Information about a single generated report file."""
+
+    format: str = Field(..., description="File format: 'pdf' or 'docx'")
+    filename: str = Field(..., description="Filename of the generated report")
+    filepath: str = Field(..., description="Full path to the generated report")
+    size: int = Field(..., description="File size in bytes")
+
+
+class ReportResponse(BaseModel):
+    """Response for the /generate-report endpoint."""
+
+    success: bool = Field(..., description="Whether report generation was successful")
+    report_id: str = Field(..., description="Unique report identifier")
+    generated_at: Optional[str] = Field(None, description="ISO timestamp of generation")
+    company_name: Optional[str] = Field(None, description="Company name used in report")
+    files: List[GeneratedFile] = Field(
+        default_factory=list, description="List of generated report files"
+    )
+    error: Optional[str] = Field(None, description="Error message if generation failed")
+
+
+class ReportHistoryItem(BaseModel):
+    """A single item in the report history list."""
+
+    filename: str = Field(..., description="Filename of the report")
+    format: str = Field(..., description="File format: 'pdf' or 'docx'")
+    size: int = Field(..., description="File size in bytes")
+    created_at: str = Field(..., description="ISO timestamp of creation")
+    report_id: str = Field(..., description="Report identifier")
+
+
+class ReportHistoryResponse(BaseModel):
+    """Response for the report history listing."""
+
+    success: bool = Field(True, description="Whether the listing was successful")
+    reports: List[ReportHistoryItem] = Field(
+        default_factory=list, description="List of report history items"
+    )
+
+
+class ReportDeleteResponse(BaseModel):
+    """Response for the report delete endpoint."""
+
+    success: bool = Field(..., description="Whether deletion was successful")
+    message: str = Field(..., description="Human-readable status message")
+
+
 # ─── Error Response ───────────────────────────────────────────────────────────────
 
 
