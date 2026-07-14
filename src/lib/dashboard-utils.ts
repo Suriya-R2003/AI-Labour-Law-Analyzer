@@ -168,7 +168,7 @@ export function computeDepartmentImpact(
   const total = changes.length || 1;
 
   return Object.entries(deptCounts)
-    .filter(([, count]) => count > 0 || knownDepts.has(([Object.keys(deptCounts).find(k => deptCounts[k] > 0)] || [''])[0]?.toLowerCase() || ''))
+    .filter(([department, count]) => count > 0 || knownDepts.has(department.toLowerCase()))
     .map(([department, count]) => ({
       department,
       count,
@@ -353,7 +353,7 @@ export function computeExecutiveInsights(
 
   // 5. Estimated compliance workload
   const totalActions = aiChanges.reduce(
-    (sum, c) => sum + (c as { recommended_actions?: string[] }).recommended_actions?.length || 0,
+    (sum, c) => sum + ((c as { recommended_actions?: string[] }).recommended_actions?.length ?? 0),
     0
   );
   const checklistItems = analyzeResult.compliance_checklist?.length || 0;

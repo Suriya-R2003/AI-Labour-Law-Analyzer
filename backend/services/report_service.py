@@ -281,9 +281,9 @@ def compute_dashboard_data_for_report(
     analyze_data: dict,
 ) -> dict:
     """Compute dashboard analytics for the report, mirroring the frontend logic."""
-    summary = compare_data.get("summary", {})
-    changes = compare_data.get("changes", [])
-    ai_changes = analyze_data.get("changes", [])
+    summary = compare_data.get("summary") or {}
+    changes = compare_data.get("changes") or []
+    ai_changes = analyze_data.get("changes") or []
 
     # Risk distribution
     risk_dist = {"High": 0, "Medium": 0, "Low": 0}
@@ -304,7 +304,7 @@ def compute_dashboard_data_for_report(
             urgency_dist["Within 30 days"] += 1
 
     # Department impact
-    departments = analyze_data.get("affected_departments", [])
+    departments = analyze_data.get("affected_departments") or []
     if not departments:
         departments = ["HR", "Payroll", "Legal", "Finance", "Operations"]
     dept_counts = {d: 0 for d in departments}
@@ -368,7 +368,7 @@ def compute_dashboard_data_for_report(
     score -= risk_dist["Low"] * 3
     score -= urgency_dist["Immediate"] * 10
     score -= urgency_dist["Within 30 days"] * 4
-    checklist_count = len(analyze_data.get("compliance_checklist", []))
+    checklist_count = len(analyze_data.get("compliance_checklist") or [])
     score += min(checklist_count, 10)
     score = max(0, min(100, round(score)))
 
@@ -516,9 +516,9 @@ def generate_pdf_report(
     story.append(HRFlowable(width="100%", thickness=1, color=COLORS["border"]))
     story.append(Spacer(1, 8))
 
-    overall_risk = analyze_data.get("overall_risk", "Medium")
+    overall_risk = analyze_data.get("overall_risk") or "Medium"
     risk_style = styles.get(f"risk_{overall_risk.lower()}", styles["risk_medium"])
-    overall_summary = analyze_data.get("overall_summary", "No summary available.")
+    overall_summary = analyze_data.get("overall_summary") or "No summary available."
 
     story.append(Paragraph(f"<b>Overall Risk Level:</b> {overall_risk}", risk_style))
     story.append(Spacer(1, 4))
@@ -542,7 +542,7 @@ def generate_pdf_report(
     story.append(Spacer(1, 8))
 
     # KPI summary table
-    summary = compare_data.get("summary", {})
+    summary = compare_data.get("summary") or {}
     kpi_data = [
         ["Metric", "Value"],
         ["Added Sections", str(summary.get("added", 0))],
@@ -601,8 +601,8 @@ def generate_pdf_report(
     story.append(HRFlowable(width="100%", thickness=1, color=COLORS["border"]))
     story.append(Spacer(1, 8))
 
-    ai_changes = analyze_data.get("changes", [])
-    compare_changes = compare_data.get("changes", [])
+    ai_changes = analyze_data.get("changes") or []
+    compare_changes = compare_data.get("changes") or []
 
     # Build a map from section -> change entry for old/new text
     change_map = {}
@@ -688,7 +688,7 @@ def generate_pdf_report(
     story.append(HRFlowable(width="100%", thickness=1, color=COLORS["border"]))
     story.append(Spacer(1, 8))
 
-    checklist = analyze_data.get("compliance_checklist", [])
+    checklist = analyze_data.get("compliance_checklist") or []
     for item in checklist:
         item_clean = item.lstrip("☐").strip().replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         story.append(Paragraph(f"☐ {item_clean}", styles["checklist"]))
@@ -793,7 +793,7 @@ def generate_pdf_report(
         ["Total Changes Analyzed", str(total_changes)],
         ["AI Analysis Sections", str(len(ai_changes))],
         ["Compliance Checklist Items", str(len(checklist))],
-        ["Affected Departments", str(len(analyze_data.get("affected_departments", [])))],
+        ["Affected Departments", str(len(analyze_data.get("affected_departments") or []))],
         ["High Risk Changes", str(dashboard_data["risk_distribution"].get("High", 0))],
         ["Immediate Actions Required", str(dashboard_data["urgency_distribution"].get("Immediate", 0))],
     ]
@@ -894,8 +894,8 @@ def generate_docx_report(
     # ─── Executive Summary ───────────────────────────────────────────────────
     doc.add_heading("1. Executive Summary", level=1)
 
-    overall_risk = analyze_data.get("overall_risk", "Medium")
-    overall_summary = analyze_data.get("overall_summary", "No summary available.")
+    overall_risk = analyze_data.get("overall_risk") or "Medium"
+    overall_summary = analyze_data.get("overall_summary") or "No summary available."
     total_changes = dashboard_data.get("total_changes", 0)
 
     # Risk level
@@ -922,7 +922,7 @@ def generate_docx_report(
     doc.add_heading("2. Dashboard Snapshot", level=1)
 
     # KPI summary table
-    summary = compare_data.get("summary", {})
+    summary = compare_data.get("summary") or {}
     table = doc.add_table(rows=9, cols=2, style="Light Grid Accent 1")
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
 
@@ -971,8 +971,8 @@ def generate_docx_report(
     # ─── Detailed Change Analysis ────────────────────────────────────────────
     doc.add_heading("3. Detailed Change Analysis", level=1)
 
-    ai_changes = analyze_data.get("changes", [])
-    compare_changes = compare_data.get("changes", [])
+    ai_changes = analyze_data.get("changes") or []
+    compare_changes = compare_data.get("changes") or []
     change_map = {c.get("section", ""): c for c in compare_changes}
 
     for i, ac in enumerate(ai_changes):
@@ -1034,7 +1034,7 @@ def generate_docx_report(
     # ─── Compliance Checklist ────────────────────────────────────────────────
     doc.add_heading("4. Compliance Checklist", level=1)
 
-    checklist = analyze_data.get("compliance_checklist", [])
+    checklist = analyze_data.get("compliance_checklist") or []
     for item in checklist:
         clean = item.lstrip("☐").strip()
         doc.add_paragraph(f"☐ {clean}", style="List Bullet")
@@ -1111,7 +1111,7 @@ def generate_docx_report(
         ("Total Changes Analyzed", str(total_changes)),
         ("AI Analysis Sections", str(len(ai_changes))),
         ("Compliance Checklist Items", str(len(checklist))),
-        ("Affected Departments", str(len(analyze_data.get("affected_departments", [])))),
+        ("Affected Departments", str(len(analyze_data.get("affected_departments") or []))),
         ("High Risk Changes", str(dashboard_data["risk_distribution"].get("High", 0))),
         ("Immediate Actions Required", str(dashboard_data["urgency_distribution"].get("Immediate", 0))),
     ]
