@@ -1,0 +1,1310 @@
+     1→"""
+     2→Report Service
+     3→==============
+     4→Enterprise compliance report generator for the AI Labour Law Change Analyzer.
+     5→
+     6→Generates professional PDF and DOCX reports with:
+     7→- Cover page with company name, date, and report ID
+     8→- Executive summary with risk and compliance score
+     9→- Dashboard snapshot with rendered chart images
+    10→- Detailed change analysis with risk/urgency indicators
+    11→- Compliance checklist with checkboxes
+    12→- Executive recommendations grouped by urgency
+    13→- Appendix with comparison summary and system info
+    14→
+    15→Uses:
+    16→- ReportLab for PDF generation
+    17→- python-docx for DOCX generation
+    18→- matplotlib for rendering charts as images
+    19→"""
+    20→
+    21→import json
+    22→import os
+    23→import uuid
+    24→from datetime import datetime, timezone
+    25→from io import BytesIO
+    26→from pathlib import Path
+    27→from typing import Optional
+    28→
+    29→import matplotlib
+    30→matplotlib.use("Agg")  # Non-interactive backend
+    31→import matplotlib.pyplot as plt
+    32→import matplotlib.patches as mpatches
+    33→
+    34→from reportlab.lib import colors
+    35→from reportlab.lib.pagesizes import A4
+    36→from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    37→from reportlab.lib.units import inch, mm
+    38→from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_JUSTIFY, TA_RIGHT
+    39→from reportlab.platypus import (
+    40→    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
+    41→    PageBreak, Image, HRFlowable, KeepTogether, ListFlowable, ListItem,
+    42→)
+    43→from reportlab.pdfgen import canvas
+    44→from reportlab.lib.colors import HexColor
+    45→
+    46→from docx import Document
+    47→from docx.shared import Inches, Pt, Cm, RGBColor
+    48→from docx.enum.text import WD_ALIGN_PARAGRAPH
+    49→from docx.enum.table import WD_TABLE_ALIGNMENT
+    50→from docx.enum.style import WD_STYLE_TYPE
+    51→
+    52→# ─── Configuration ────────────────────────────────────────────────────────────────
+    53→
+    54→REPORTS_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "reports"
+    55→REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+    56→
+    57→APP_VERSION = "6.0"
+    58→
+    59→# Color palette
+    60→COLORS = {
+    61→    "primary": HexColor("#0d9488"),      # teal
+    62→    "primary_dark": HexColor("#0f766e"),
+    63→    "high_risk": HexColor("#ef4444"),     # red
+    64→    "medium_risk": HexColor("#f59e0b"),   # amber
+    65→    "low_risk": HexColor("#10b981"),      # emerald
+    66→    "immediate": HexColor("#ef4444"),
+    67→    "within_30": HexColor("#f59e0b"),
+    68→    "future": HexColor("#6b7280"),
+    69→    "text": HexColor("#1f2937"),
+    70→    "text_light": HexColor("#6b7280"),
+    71→    "bg_light": HexColor("#f9fafb"),
+    72→    "white": colors.white,
+    73→    "border": HexColor("#e5e7eb"),
+    74→}
+    75→
+    76→# Matplotlib chart colors
+    77→CHART_COLORS = {
+    78→    "High": "#ef4444",
+    79→    "Medium": "#f59e0b",
+    80→    "Low": "#10b981",
+    81→    "Immediate": "#ef4444",
+    82→    "Within 30 days": "#f59e0b",
+    83→    "Future": "#6b7280",
+    84→}
+    85→
+    86→DEPT_COLORS = ["#0d9488", "#f59e0b", "#ef4444", "#8b5cf6", "#3b82f6", "#6b7280"]
+    87→CATEGORY_COLORS = ["#0d9488", "#f59e0b", "#ef4444", "#8b5cf6", "#3b82f6", "#10b981", "#ec4899", "#6b7280"]
+    88→
+    89→
+    90→# ─── Chart Generation ─────────────────────────────────────────────────────────────
+    91→
+    92→
+    93→def _render_risk_distribution_chart(risk_dist: dict) -> bytes:
+    94→    """Render risk distribution pie chart as PNG bytes."""
+    95→    fig, ax = plt.subplots(figsize=(4, 3))
+    96→    labels = []
+    97→    sizes = []
+    98→    chart_colors = []
+    99→    for risk in ["High", "Medium", "Low"]:
+   100→        count = risk_dist.get(risk, 0)
+   101→        if count > 0:
+   102→            labels.append(f"{risk} Risk\n({count})")
+   103→            sizes.append(count)
+   104→            chart_colors.append(CHART_COLORS[risk])
+   105→
+   106→    if sizes:
+   107→        wedges, texts, autotexts = ax.pie(
+   108→            sizes, labels=labels, colors=chart_colors,
+   109→            autopct="%1.0f%%", startangle=90,
+   110→            textprops={"fontsize": 9},
+   111→        )
+   112→        for autotext in autotexts:
+   113→            autotext.set_fontsize(8)
+   114→            autotext.set_color("white")
+   115→            autotext.set_fontweight("bold")
+   116→    else:
+   117→        ax.text(0.5, 0.5, "No data", ha="center", va="center", fontsize=12)
+   118→
+   119→    ax.set_title("Risk Distribution", fontsize=11, fontweight="bold", pad=10)
+   120→    plt.tight_layout()
+   121→    buf = BytesIO()
+   122→    fig.savefig(buf, format="png", dpi=150, bbox_inches="tight", facecolor="white")
+   123→    plt.close(fig)
+   124→    buf.seek(0)
+   125→    return buf.getvalue()
+   126→
+   127→
+   128→def _render_department_impact_chart(dept_impacts: list) -> bytes:
+   129→    """Render department impact horizontal bar chart as PNG bytes."""
+   130→    fig, ax = plt.subplots(figsize=(5, 3))
+   131→    if dept_impacts:
+   132→        departments = [d["department"] for d in dept_impacts]
+   133→        counts = [d["count"] for d in dept_impacts]
+   134→        bar_colors = DEPT_COLORS[:len(departments)]
+   135→
+   136→        bars = ax.barh(departments, counts, color=bar_colors, edgecolor="white", height=0.6)
+   137→        for bar, count in zip(bars, counts):
+   138→            ax.text(bar.get_width() + 0.1, bar.get_y() + bar.get_height() / 2,
+   139→                    str(count), va="center", fontsize=9)
+   140→        ax.set_xlabel("Number of Changes", fontsize=9)
+   141→    else:
+   142→        ax.text(0.5, 0.5, "No data", ha="center", va="center", fontsize=12,
+   143→                transform=ax.transAxes)
+   144→
+   145→    ax.set_title("Department Impact", fontsize=11, fontweight="bold", pad=10)
+   146→    ax.invert_yaxis()
+   147→    plt.tight_layout()
+   148→    buf = BytesIO()
+   149→    fig.savefig(buf, format="png", dpi=150, bbox_inches="tight", facecolor="white")
+   150→    plt.close(fig)
+   151→    buf.seek(0)
+   152→    return buf.getvalue()
+   153→
+   154→
+   155→def _render_urgency_chart(urgency_dist: dict) -> bytes:
+   156→    """Render urgency distribution pie chart as PNG bytes."""
+   157→    fig, ax = plt.subplots(figsize=(4, 3))
+   158→    labels = []
+   159→    sizes = []
+   160→    chart_colors = []
+   161→    for urgency in ["Immediate", "Within 30 days", "Future"]:
+   162→        count = urgency_dist.get(urgency, 0)
+   163→        if count > 0:
+   164→            labels.append(f"{urgency}\n({count})")
+   165→            sizes.append(count)
+   166→            chart_colors.append(CHART_COLORS[urgency])
+   167→
+   168→    if sizes:
+   169→        wedges, texts, autotexts = ax.pie(
+   170→            sizes, labels=labels, colors=chart_colors,
+   171→            autopct="%1.0f%%", startangle=90,
+   172→            textprops={"fontsize": 8},
+   173→        )
+   174→        for autotext in autotexts:
+   175→            autotext.set_fontsize(8)
+   176→            autotext.set_color("white")
+   177→            autotext.set_fontweight("bold")
+   178→    else:
+   179→        ax.text(0.5, 0.5, "No data", ha="center", va="center", fontsize=12)
+   180→
+   181→    ax.set_title("Urgency Breakdown", fontsize=11, fontweight="bold", pad=10)
+   182→    plt.tight_layout()
+   183→    buf = BytesIO()
+   184→    fig.savefig(buf, format="png", dpi=150, bbox_inches="tight", facecolor="white")
+   185→    plt.close(fig)
+   186→    buf.seek(0)
+   187→    return buf.getvalue()
+   188→
+   189→
+   190→def _render_categories_chart(categories: list) -> bytes:
+   191→    """Render change categories bar chart as PNG bytes."""
+   192→    fig, ax = plt.subplots(figsize=(5, 3))
+   193→    if categories:
+   194→        cat_names = [c["category"] for c in categories]
+   195→        cat_counts = [c["count"] for c in categories]
+   196→        bar_colors = CATEGORY_COLORS[:len(cat_names)]
+   197→
+   198→        bars = ax.bar(cat_names, cat_counts, color=bar_colors, edgecolor="white", width=0.6)
+   199→        for bar, count in zip(bars, cat_counts):
+   200→            ax.text(bar.get_x() + bar.get_width() / 2, bar.get_height() + 0.1,
+   201→                    str(count), ha="center", fontsize=9)
+   202→        ax.set_ylabel("Number of Changes", fontsize=9)
+   203→        plt.xticks(rotation=30, ha="right", fontsize=8)
+   204→    else:
+   205→        ax.text(0.5, 0.5, "No data", ha="center", va="center", fontsize=12,
+   206→                transform=ax.transAxes)
+   207→
+   208→    ax.set_title("Change Categories", fontsize=11, fontweight="bold", pad=10)
+   209→    plt.tight_layout()
+   210→    buf = BytesIO()
+   211→    fig.savefig(buf, format="png", dpi=150, bbox_inches="tight", facecolor="white")
+   212→    plt.close(fig)
+   213→    buf.seek(0)
+   214→    return buf.getvalue()
+   215→
+   216→
+   217→def _render_compliance_score_gauge(score: int) -> bytes:
+   218→    """Render compliance score gauge as PNG bytes."""
+   219→    fig, ax = plt.subplots(figsize=(3, 2.2))
+   220→
+   221→    # Color based on score
+   222→    if score >= 85:
+   223→        gauge_color = "#10b981"
+   224→    elif score >= 70:
+   225→        gauge_color = "#0d9488"
+   226→    elif score >= 50:
+   227→        gauge_color = "#f59e0b"
+   228→    elif score >= 30:
+   229→        gauge_color = "#f97316"
+   230→    else:
+   231→        gauge_color = "#ef4444"
+   232→
+   233→    # Draw a half-donut gauge
+   234→    theta1 = 180
+   235→    theta2 = 180 + (score / 100) * 180
+   236→
+   237→    # Background arc
+   238→    bg_wedge = mpatches.Wedge(
+   239→        (0.5, 0), 0.4, 0, 180,
+   240→        facecolor="#e5e7eb", edgecolor="none", transform=ax.transAxes
+   241→    )
+   242→    ax.add_patch(bg_wedge)
+   243→
+   244→    # Score arc
+   245→    score_wedge = mpatches.Wedge(
+   246→        (0.5, 0), 0.4, 180, theta2,
+   247→        facecolor=gauge_color, edgecolor="none", transform=ax.transAxes
+   248→    )
+   249→    ax.add_patch(score_wedge)
+   250→
+   251→    # Inner circle for donut effect
+   252→    inner = mpatches.Circle(
+   253→        (0.5, 0), 0.22, facecolor="white", edgecolor="none", transform=ax.transAxes
+   254→    )
+   255→    ax.add_patch(inner)
+   256→
+   257→    # Score text
+   258→    ax.text(0.5, 0.12, f"{score}%", ha="center", va="center",
+   259→            fontsize=18, fontweight="bold", color=gauge_color, transform=ax.transAxes)
+   260→    ax.text(0.5, 0.0, "Compliance Score", ha="center", va="center",
+   261→            fontsize=8, color="#6b7280", transform=ax.transAxes)
+   262→
+   263→    ax.set_xlim(-0.1, 1.1)
+   264→    ax.set_ylim(-0.15, 0.55)
+   265→    ax.set_aspect("equal")
+   266→    ax.axis("off")
+   267→
+   268→    plt.tight_layout()
+   269→    buf = BytesIO()
+   270→    fig.savefig(buf, format="png", dpi=150, bbox_inches="tight", facecolor="white")
+   271→    plt.close(fig)
+   272→    buf.seek(0)
+   273→    return buf.getvalue()
+   274→
+   275→
+   276→# ─── Dashboard Data Computation ───────────────────────────────────────────────────
+   277→
+   278→
+   279→def compute_dashboard_data_for_report(
+   280→    compare_data: dict,
+   281→    analyze_data: dict,
+   282→) -> dict:
+   283→    """Compute dashboard analytics for the report, mirroring the frontend logic."""
+   284→    summary = compare_data.get("summary") or {}
+   285→    changes = compare_data.get("changes") or []
+   286→    ai_changes = analyze_data.get("changes") or []
+   287→
+   288→    # Risk distribution
+   289→    risk_dist = {"High": 0, "Medium": 0, "Low": 0}
+   290→    for ac in ai_changes:
+   291→        risk = ac.get("risk", "Medium")
+   292→        if risk in risk_dist:
+   293→            risk_dist[risk] += 1
+   294→        else:
+   295→            risk_dist["Medium"] += 1
+   296→
+   297→    # Urgency distribution
+   298→    urgency_dist = {"Immediate": 0, "Within 30 days": 0, "Future": 0}
+   299→    for ac in ai_changes:
+   300→        urgency = ac.get("urgency", "Within 30 days")
+   301→        if urgency in urgency_dist:
+   302→            urgency_dist[urgency] += 1
+   303→        else:
+   304→            urgency_dist["Within 30 days"] += 1
+   305→
+   306→    # Department impact
+   307→    departments = analyze_data.get("affected_departments") or []
+   308→    if not departments:
+   309→        departments = ["HR", "Payroll", "Legal", "Finance", "Operations"]
+   310→    dept_counts = {d: 0 for d in departments}
+   311→    dept_counts["Other"] = 0
+   312→    for ac in ai_changes:
+   313→        text = f"{ac.get('impact', '')} {ac.get('section', '')}".lower()
+   314→        matched = False
+   315→        for dept in departments:
+   316→            if dept.lower() in text:
+   317→                dept_counts[dept] = dept_counts.get(dept, 0) + 1
+   318→                matched = True
+   319→                break
+   320→        if not matched:
+   321→            dept_counts["Other"] += 1
+   322→
+   323→    total_changes = len(ai_changes) or 1
+   324→    dept_impacts = [
+   325→        {"department": d, "count": c, "percentage": round(c / total_changes * 100)}
+   326→        for d, c in sorted(dept_counts.items(), key=lambda x: x[1], reverse=True)
+   327→        if c > 0
+   328→    ]
+   329→
+   330→    # Change categories
+   331→    CATEGORY_KEYWORDS = {
+   332→        "Compensation": ["wage", "salary", "pay", "compensation", "remuneration", "bonus",
+   333→                         "overtime pay", "da", "dearness allowance", "hra", "pf", "provident fund",
+   334→                         "esi", "gratuity", "minimum wage"],
+   335→        "Working Hours": ["working hours", "work hours", "overtime", "shift", "hours of work",
+   336→                          "daily hours", "weekly hours", "rest period", "break"],
+   337→        "Leave Policies": ["leave", "casual leave", "sick leave", "annual leave", "maternity",
+   338→                           "paternity", "earned leave", "holiday", "vacation", "absence"],
+   339→        "Benefits": ["benefit", "allowance", "medical", "insurance", "welfare", "transport",
+   340→                     "housing", "education", "training allowance"],
+   341→        "Safety": ["safety", "health", "hazard", "accident", "injury", "occupational",
+   342→                   "protective", "emergency", "first aid", "ppe"],
+   343→        "Contracts": ["contract", "agreement", "employment", "appointment", "termination",
+   344→                      "notice", "separation", "retrenchment", "dismissal", "probation"],
+   345→        "Compliance": ["compliance", "regulation", "filing", "return", "record", "register",
+   346→                       "inspection", "penalty", "fine", "violation", "audit"],
+   347→    }
+   348→    cat_map = {}
+   349→    for change in changes:
+   350→        if change.get("type") == "Unchanged":
+   351→            continue
+   352→        combined = f"{change.get('section', '')} {change.get('old_text', '')} {change.get('new_text', '')}".lower()
+   353→        category = "Other"
+   354→        for cat, keywords in CATEGORY_KEYWORDS.items():
+   355→            if any(kw in combined for kw in keywords):
+   356→                category = cat
+   357→                break
+   358→        cat_map[category] = cat_map.get(category, 0) + 1
+   359→    change_categories = [
+   360→        {"category": k, "count": v, "sections": []}
+   361→        for k, v in sorted(cat_map.items(), key=lambda x: x[1], reverse=True)
+   362→    ]
+   363→
+   364→    # Compliance score
+   365→    score = 100
+   366→    score -= risk_dist["High"] * 15
+   367→    score -= risk_dist["Medium"] * 8
+   368→    score -= risk_dist["Low"] * 3
+   369→    score -= urgency_dist["Immediate"] * 10
+   370→    score -= urgency_dist["Within 30 days"] * 4
+   371→    checklist_count = len(analyze_data.get("compliance_checklist") or [])
+   372→    score += min(checklist_count, 10)
+   373→    score = max(0, min(100, round(score)))
+   374→
+   375→    return {
+   376→        "risk_distribution": risk_dist,
+   377→        "urgency_distribution": urgency_dist,
+   378→        "department_impacts": dept_impacts,
+   379→        "change_categories": change_categories,
+   380→        "compliance_score": score,
+   381→        "total_changes": summary.get("added", 0) + summary.get("removed", 0) + summary.get("modified", 0),
+   382→    }
+   383→
+   384→
+   385→# ─── PDF Report Generation ────────────────────────────────────────────────────────
+   386→
+   387→
+   388→def _get_pdf_styles() -> dict:
+   389→    """Get custom PDF styles for professional report."""
+   390→    styles = getSampleStyleSheet()
+   391→
+   392→    custom = {
+   393→        "cover_title": ParagraphStyle(
+   394→            "CoverTitle", parent=styles["Title"],
+   395→            fontSize=28, leading=34, textColor=COLORS["primary"],
+   396→            alignment=TA_CENTER, spaceAfter=12,
+   397→        ),
+   398→        "cover_subtitle": ParagraphStyle(
+   399→            "CoverSubtitle", parent=styles["Normal"],
+   400→            fontSize=14, leading=18, textColor=COLORS["text_light"],
+   401→            alignment=TA_CENTER, spaceAfter=8,
+   402→        ),
+   403→        "section_title": ParagraphStyle(
+   404→            "SectionTitle", parent=styles["Heading1"],
+   405→            fontSize=18, leading=22, textColor=COLORS["primary"],
+   406→            spaceBefore=20, spaceAfter=10,
+   407→        ),
+   408→        "subsection_title": ParagraphStyle(
+   409→            "SubsectionTitle", parent=styles["Heading2"],
+   410→            fontSize=14, leading=18, textColor=COLORS["primary_dark"],
+   411→            spaceBefore=14, spaceAfter=8,
+   412→        ),
+   413→        "body": ParagraphStyle(
+   414→            "BodyText2", parent=styles["Normal"],
+   415→            fontSize=10, leading=14, textColor=COLORS["text"],
+   416→            alignment=TA_JUSTIFY, spaceAfter=6,
+   417→        ),
+   418→        "body_bold": ParagraphStyle(
+   419→            "BodyBold", parent=styles["Normal"],
+   420→            fontSize=10, leading=14, textColor=COLORS["text"],
+   421→            alignment=TA_LEFT, spaceAfter=4,
+   422→            fontName="Helvetica-Bold",
+   423→        ),
+   424→        "risk_high": ParagraphStyle(
+   425→            "RiskHigh", parent=styles["Normal"],
+   426→            fontSize=10, leading=14, textColor=COLORS["high_risk"],
+   427→            fontName="Helvetica-Bold",
+   428→        ),
+   429→        "risk_medium": ParagraphStyle(
+   430→            "RiskMedium", parent=styles["Normal"],
+   431→            fontSize=10, leading=14, textColor=COLORS["medium_risk"],
+   432→            fontName="Helvetica-Bold",
+   433→        ),
+   434→        "risk_low": ParagraphStyle(
+   435→            "RiskLow", parent=styles["Normal"],
+   436→            fontSize=10, leading=14, textColor=COLORS["low_risk"],
+   437→            fontName="Helvetica-Bold",
+   438→        ),
+   439→        "small": ParagraphStyle(
+   440→            "SmallText", parent=styles["Normal"],
+   441→            fontSize=8, leading=10, textColor=COLORS["text_light"],
+   442→        ),
+   443→        "checklist": ParagraphStyle(
+   444→            "Checklist", parent=styles["Normal"],
+   445→            fontSize=10, leading=14, textColor=COLORS["text"],
+   446→            leftIndent=20, spaceAfter=3,
+   447→        ),
+   448→        "footer": ParagraphStyle(
+   449→            "Footer", parent=styles["Normal"],
+   450→            fontSize=7, leading=9, textColor=COLORS["text_light"],
+   451→            alignment=TA_CENTER,
+   452→        ),
+   453→    }
+   454→    return custom
+   455→
+   456→
+   457→def generate_pdf_report(
+   458→    company_name: str,
+   459→    compare_data: dict,
+   460→    analyze_data: dict,
+   461→    dashboard_data: dict,
+   462→    report_id: str,
+   463→) -> str:
+   464→    """
+   465→    Generate a professional PDF compliance report.
+   466→
+   467→    Returns the file path of the generated PDF.
+   468→    """
+   469→    styles = _get_pdf_styles()
+   470→    filename = f"compliance-report-{report_id}.pdf"
+   471→    filepath = REPORTS_DIR / filename
+   472→
+   473→    now = datetime.now(timezone.utc)
+   474→
+   475→    # Render chart images
+   476→    risk_chart_bytes = _render_risk_distribution_chart(dashboard_data["risk_distribution"])
+   477→    dept_chart_bytes = _render_department_impact_chart(dashboard_data["department_impacts"])
+   478→    urgency_chart_bytes = _render_urgency_chart(dashboard_data["urgency_distribution"])
+   479→    categories_chart_bytes = _render_categories_chart(dashboard_data["change_categories"])
+   480→    score_chart_bytes = _render_compliance_score_gauge(dashboard_data["compliance_score"])
+   481→
+   482→    # Build document
+   483→    doc = SimpleDocTemplate(
+   484→        str(filepath),
+   485→        pagesize=A4,
+   486→        leftMargin=25 * mm,
+   487→        rightMargin=25 * mm,
+   488→        topMargin=25 * mm,
+   489→        bottomMargin=25 * mm,
+   490→    )
+   491→
+   492→    story = []
+   493→
+   494→    # ─── Cover Page ──────────────────────────────────────────────────────────
+   495→    story.append(Spacer(1, 80))
+   496→    story.append(HRFlowable(width="100%", thickness=3, color=COLORS["primary"]))
+   497→    story.append(Spacer(1, 30))
+   498→    story.append(Paragraph("COMPLIANCE REPORT", styles["cover_title"]))
+   499→    story.append(Spacer(1, 10))
+   500→    story.append(Paragraph(company_name or "Organization", styles["cover_subtitle"]))
+   501→    story.append(Spacer(1, 20))
+   502→    story.append(HRFlowable(width="60%", thickness=1, color=COLORS["border"]))
+   503→    story.append(Spacer(1, 30))
+   504→    story.append(Paragraph("AI Labour Law Change Analyzer", styles["cover_subtitle"]))
+   505→    story.append(Spacer(1, 8))
+   506→    story.append(Paragraph(f"Analysis Date: {now.strftime('%B %d, %Y')}", styles["cover_subtitle"]))
+   507→    story.append(Paragraph(f"Generated: {now.strftime('%Y-%m-%d %H:%M UTC')}", styles["cover_subtitle"]))
+   508→    story.append(Paragraph(f"Report ID: {report_id}", styles["cover_subtitle"]))
+   509→    story.append(Paragraph(f"Version: {APP_VERSION}", styles["cover_subtitle"]))
+   510→    story.append(Spacer(1, 60))
+   511→    story.append(HRFlowable(width="100%", thickness=3, color=COLORS["primary"]))
+   512→    story.append(PageBreak())
+   513→
+   514→    # ─── Executive Summary ───────────────────────────────────────────────────
+   515→    story.append(Paragraph("1. Executive Summary", styles["section_title"]))
+   516→    story.append(HRFlowable(width="100%", thickness=1, color=COLORS["border"]))
+   517→    story.append(Spacer(1, 8))
+   518→
+   519→    overall_risk = analyze_data.get("overall_risk") or "Medium"
+   520→    risk_style = styles.get(f"risk_{overall_risk.lower()}", styles["risk_medium"])
+   521→    overall_summary = analyze_data.get("overall_summary") or "No summary available."
+   522→
+   523→    story.append(Paragraph(f"<b>Overall Risk Level:</b> {overall_risk}", risk_style))
+   524→    story.append(Spacer(1, 4))
+   525→    story.append(Paragraph(
+   526→        f"<b>Compliance Score:</b> {dashboard_data['compliance_score']}%",
+   527→        styles["body_bold"],
+   528→    ))
+   529→    story.append(Spacer(1, 4))
+   530→    total_changes = dashboard_data.get("total_changes", 0)
+   531→    story.append(Paragraph(
+   532→        f"<b>Total Detected Changes:</b> {total_changes}",
+   533→        styles["body_bold"],
+   534→    ))
+   535→    story.append(Spacer(1, 8))
+   536→    story.append(Paragraph(overall_summary, styles["body"]))
+   537→    story.append(PageBreak())
+   538→
+   539→    # ─── Dashboard Snapshot ──────────────────────────────────────────────────
+   540→    story.append(Paragraph("2. Dashboard Snapshot", styles["section_title"]))
+   541→    story.append(HRFlowable(width="100%", thickness=1, color=COLORS["border"]))
+   542→    story.append(Spacer(1, 8))
+   543→
+   544→    # KPI summary table
+   545→    summary = compare_data.get("summary") or {}
+   546→    kpi_data = [
+   547→        ["Metric", "Value"],
+   548→        ["Added Sections", str(summary.get("added", 0))],
+   549→        ["Removed Sections", str(summary.get("removed", 0))],
+   550→        ["Modified Sections", str(summary.get("modified", 0))],
+   551→        ["High Risk Changes", str(dashboard_data["risk_distribution"].get("High", 0))],
+   552→        ["Medium Risk Changes", str(dashboard_data["risk_distribution"].get("Medium", 0))],
+   553→        ["Low Risk Changes", str(dashboard_data["risk_distribution"].get("Low", 0))],
+   554→        ["Immediate Actions", str(dashboard_data["urgency_distribution"].get("Immediate", 0))],
+   555→        ["Compliance Score", f"{dashboard_data['compliance_score']}%"],
+   556→    ]
+   557→    kpi_table = Table(kpi_data, colWidths=[200, 200])
+   558→    kpi_table.setStyle(TableStyle([
+   559→        ("BACKGROUND", (0, 0), (-1, 0), COLORS["primary"]),
+   560→        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+   561→        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+   562→        ("FONTSIZE", (0, 0), (-1, 0), 10),
+   563→        ("FONTSIZE", (0, 1), (-1, -1), 9),
+   564→        ("ALIGN", (0, 0), (-1, -1), "LEFT"),
+   565→        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+   566→        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, COLORS["bg_light"]]),
+   567→        ("GRID", (0, 0), (-1, -1), 0.5, COLORS["border"]),
+   568→        ("TOPPADDING", (0, 0), (-1, -1), 6),
+   569→        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+   570→        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+   571→    ]))
+   572→    story.append(kpi_table)
+   573→    story.append(Spacer(1, 16))
+   574→
+   575→    # Charts - render as images
+   576→    chart_pairs = [
+   577→        ("Risk Distribution", risk_chart_bytes),
+   578→        ("Department Impact", dept_chart_bytes),
+   579→        ("Urgency Breakdown", urgency_chart_bytes),
+   580→        ("Change Categories", categories_chart_bytes),
+   581→    ]
+   582→
+   583→    for title, chart_bytes in chart_pairs:
+   584→        story.append(Paragraph(f"<b>{title}</b>", styles["body_bold"]))
+   585→        story.append(Spacer(1, 4))
+   586→        img_buf = BytesIO(chart_bytes)
+   587→        img = Image(img_buf, width=350, height=230)
+   588→        story.append(img)
+   589→        story.append(Spacer(1, 12))
+   590→
+   591→    # Compliance score gauge
+   592→    story.append(Paragraph("<b>Compliance Score</b>", styles["body_bold"]))
+   593→    story.append(Spacer(1, 4))
+   594→    score_buf = BytesIO(score_chart_bytes)
+   595→    score_img = Image(score_buf, width=250, height=180)
+   596→    story.append(score_img)
+   597→    story.append(PageBreak())
+   598→
+   599→    # ─── Detailed Change Analysis ────────────────────────────────────────────
+   600→    story.append(Paragraph("3. Detailed Change Analysis", styles["section_title"]))
+   601→    story.append(HRFlowable(width="100%", thickness=1, color=COLORS["border"]))
+   602→    story.append(Spacer(1, 8))
+   603→
+   604→    ai_changes = analyze_data.get("changes") or []
+   605→    compare_changes = compare_data.get("changes") or []
+   606→
+   607→    # Build a map from section -> change entry for old/new text
+   608→    change_map = {}
+   609→    for c in compare_changes:
+   610→        change_map[c.get("section", "")] = c
+   611→
+   612→    for i, ac in enumerate(ai_changes):
+   613→        section = ac.get("section", "Unknown")
+   614→        risk = ac.get("risk", "Medium")
+   615→        urgency = ac.get("urgency", "Within 30 days")
+   616→        explanation = ac.get("explanation", "")
+   617→        impact = ac.get("impact", "")
+   618→        actions = ac.get("recommended_actions", [])
+   619→
+   620→        # Matched comparison entry for old/new text
+   621→        comp_entry = change_map.get(section, {})
+   622→        old_text = comp_entry.get("old_text", "")
+   623→        new_text = comp_entry.get("new_text", "")
+   624→        change_type = comp_entry.get("type", "Modified")
+   625→
+   626→        # Risk color for indicator
+   627→        risk_color = COLORS.get(f"{risk.lower()}_risk", COLORS["medium_risk"])
+   628→
+   629→        # Section card
+   630→        story.append(Paragraph(f"<b>3.{i+1} {section}</b>", styles["subsection_title"]))
+   631→
+   632→        # Info table
+   633→        info_data = [
+   634→            ["Change Type", change_type],
+   635→            ["Risk Level", risk],
+   636→            ["Urgency", urgency],
+   637→        ]
+   638→        info_table = Table(info_data, colWidths=[120, 280])
+   639→        info_table.setStyle(TableStyle([
+   640→            ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"),
+   641→            ("FONTSIZE", (0, 0), (-1, -1), 9),
+   642→            ("ALIGN", (0, 0), (-1, -1), "LEFT"),
+   643→            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+   644→            ("ROWBACKGROUNDS", (0, 0), (-1, -1), [colors.white, COLORS["bg_light"]]),
+   645→            ("GRID", (0, 0), (-1, -1), 0.5, COLORS["border"]),
+   646→            ("TOPPADDING", (0, 0), (-1, -1), 4),
+   647→            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+   648→            ("LEFTPADDING", (0, 0), (-1, -1), 6),
+   649→        ]))
+   650→        story.append(info_table)
+   651→        story.append(Spacer(1, 4))
+   652→
+   653→        # Explanation
+   654→        story.append(Paragraph("<b>AI Explanation:</b>", styles["body_bold"]))
+   655→        story.append(Paragraph(explanation, styles["body"]))
+   656→
+   657→        # Business Impact
+   658→        story.append(Paragraph("<b>Business Impact:</b>", styles["body_bold"]))
+   659→        story.append(Paragraph(impact, styles["body"]))
+   660→
+   661→        # Old/New Text
+   662→        if old_text:
+   663→            story.append(Paragraph("<b>Previous Text:</b>", styles["body_bold"]))
+   664→            old_text_clean = old_text[:500].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br/>")
+   665→            story.append(Paragraph(old_text_clean, styles["small"]))
+   666→        if new_text:
+   667→            story.append(Paragraph("<b>Updated Text:</b>", styles["body_bold"]))
+   668→            new_text_clean = new_text[:500].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br/>")
+   669→            story.append(Paragraph(new_text_clean, styles["small"]))
+   670→
+   671→        # Recommended Actions
+   672→        if actions:
+   673→            story.append(Paragraph("<b>Recommended Actions:</b>", styles["body_bold"]))
+   674→            for action in actions:
+   675→                action_clean = action.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+   676→                story.append(Paragraph(f"• {action_clean}", styles["checklist"]))
+   677→
+   678→        story.append(Spacer(1, 10))
+   679→
+   680→        # Page break every 3 changes to avoid overcrowding
+   681→        if (i + 1) % 3 == 0 and i < len(ai_changes) - 1:
+   682→            story.append(PageBreak())
+   683→
+   684→    story.append(PageBreak())
+   685→
+   686→    # ─── Compliance Checklist ────────────────────────────────────────────────
+   687→    story.append(Paragraph("4. Compliance Checklist", styles["section_title"]))
+   688→    story.append(HRFlowable(width="100%", thickness=1, color=COLORS["border"]))
+   689→    story.append(Spacer(1, 8))
+   690→
+   691→    checklist = analyze_data.get("compliance_checklist") or []
+   692→    for item in checklist:
+   693→        item_clean = item.lstrip("☐").strip().replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+   694→        story.append(Paragraph(f"☐ {item_clean}", styles["checklist"]))
+   695→
+   696→    if not checklist:
+   697→        story.append(Paragraph("No checklist items generated.", styles["body"]))
+   698→
+   699→    story.append(PageBreak())
+   700→
+   701→    # ─── Executive Recommendations ───────────────────────────────────────────
+   702→    story.append(Paragraph("5. Executive Recommendations", styles["section_title"]))
+   703→    story.append(HRFlowable(width="100%", thickness=1, color=COLORS["border"]))
+   704→    story.append(Spacer(1, 8))
+   705→
+   706→    # Group AI changes by urgency
+   707→    immediate = [ac for ac in ai_changes if ac.get("urgency") == "Immediate"]
+   708→    within_30 = [ac for ac in ai_changes if ac.get("urgency") == "Within 30 days"]
+   709→    future = [ac for ac in ai_changes if ac.get("urgency") == "Future"]
+   710→
+   711→    for group_name, group_items in [
+   712→        ("Immediate Actions", immediate),
+   713→        ("Within 30 Days", within_30),
+   714→        ("Future Considerations", future),
+   715→    ]:
+   716→        story.append(Paragraph(f"<b>{group_name}</b>", styles["subsection_title"]))
+   717→        if group_items:
+   718→            for item in group_items:
+   719→                section = item.get("section", "Unknown")
+   720→                actions = item.get("recommended_actions", [])
+   721→                risk = item.get("risk", "Medium")
+   722→                story.append(Paragraph(
+   723→                    f"<b>{section}</b> (Risk: {risk})",
+   724→                    styles["body_bold"],
+   725→                ))
+   726→                for action in actions:
+   727→                    action_clean = action.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+   728→                    story.append(Paragraph(f"→ {action_clean}", styles["checklist"]))
+   729→                story.append(Spacer(1, 4))
+   730→        else:
+   731→            story.append(Paragraph("No items in this category.", styles["body"]))
+   732→        story.append(Spacer(1, 8))
+   733→
+   734→    story.append(PageBreak())
+   735→
+   736→    # ─── Appendix ────────────────────────────────────────────────────────────
+   737→    story.append(Paragraph("6. Appendix", styles["section_title"]))
+   738→    story.append(HRFlowable(width="100%", thickness=1, color=COLORS["border"]))
+   739→    story.append(Spacer(1, 8))
+   740→
+   741→    story.append(Paragraph("<b>Comparison Summary</b>", styles["body_bold"]))
+   742→    summary_data = [
+   743→        ["Metric", "Count"],
+   744→        ["Added", str(summary.get("added", 0))],
+   745→        ["Removed", str(summary.get("removed", 0))],
+   746→        ["Modified", str(summary.get("modified", 0))],
+   747→        ["Unchanged", str(summary.get("unchanged", 0))],
+   748→    ]
+   749→    summary_table = Table(summary_data, colWidths=[200, 200])
+   750→    summary_table.setStyle(TableStyle([
+   751→        ("BACKGROUND", (0, 0), (-1, 0), COLORS["primary"]),
+   752→        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+   753→        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+   754→        ("FONTSIZE", (0, 0), (-1, -1), 9),
+   755→        ("ALIGN", (0, 0), (-1, -1), "LEFT"),
+   756→        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, COLORS["bg_light"]]),
+   757→        ("GRID", (0, 0), (-1, -1), 0.5, COLORS["border"]),
+   758→        ("TOPPADDING", (0, 0), (-1, -1), 5),
+   759→        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+   760→        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+   761→    ]))
+   762→    story.append(summary_table)
+   763→    story.append(Spacer(1, 16))
+   764→
+   765→    story.append(Paragraph("<b>System Information</b>", styles["body_bold"]))
+   766→    sys_data = [
+   767→        ["Property", "Value"],
+   768→        ["Application", "AI Labour Law Change Analyzer"],
+   769→        ["Version", APP_VERSION],
+   770→        ["Report ID", report_id],
+   771→        ["Generated At", now.strftime("%Y-%m-%d %H:%M:%S UTC")],
+   772→        ["Company", company_name or "N/A"],
+   773→    ]
+   774→    sys_table = Table(sys_data, colWidths=[200, 200])
+   775→    sys_table.setStyle(TableStyle([
+   776→        ("BACKGROUND", (0, 0), (-1, 0), COLORS["primary"]),
+   777→        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+   778→        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+   779→        ("FONTSIZE", (0, 0), (-1, -1), 9),
+   780→        ("ALIGN", (0, 0), (-1, -1), "LEFT"),
+   781→        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, COLORS["bg_light"]]),
+   782→        ("GRID", (0, 0), (-1, -1), 0.5, COLORS["border"]),
+   783→        ("TOPPADDING", (0, 0), (-1, -1), 5),
+   784→        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+   785→        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+   786→    ]))
+   787→    story.append(sys_table)
+   788→    story.append(Spacer(1, 16))
+   789→
+   790→    story.append(Paragraph("<b>Document Statistics</b>", styles["body_bold"]))
+   791→    stats_data = [
+   792→        ["Statistic", "Value"],
+   793→        ["Total Changes Analyzed", str(total_changes)],
+   794→        ["AI Analysis Sections", str(len(ai_changes))],
+   795→        ["Compliance Checklist Items", str(len(checklist))],
+   796→        ["Affected Departments", str(len(analyze_data.get("affected_departments") or []))],
+   797→        ["High Risk Changes", str(dashboard_data["risk_distribution"].get("High", 0))],
+   798→        ["Immediate Actions Required", str(dashboard_data["urgency_distribution"].get("Immediate", 0))],
+   799→    ]
+   800→    stats_table = Table(stats_data, colWidths=[200, 200])
+   801→    stats_table.setStyle(TableStyle([
+   802→        ("BACKGROUND", (0, 0), (-1, 0), COLORS["primary"]),
+   803→        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+   804→        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+   805→        ("FONTSIZE", (0, 0), (-1, -1), 9),
+   806→        ("ALIGN", (0, 0), (-1, -1), "LEFT"),
+   807→        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, COLORS["bg_light"]]),
+   808→        ("GRID", (0, 0), (-1, -1), 0.5, COLORS["border"]),
+   809→        ("TOPPADDING", (0, 0), (-1, -1), 5),
+   810→        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+   811→        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+   812→    ]))
+   813→    story.append(stats_table)
+   814→
+   815→    # Build the PDF
+   816→    doc.build(story)
+   817→    return str(filepath)
+   818→
+   819→
+   820→# ─── DOCX Report Generation ───────────────────────────────────────────────────────
+   821→
+   822→
+   823→def generate_docx_report(
+   824→    company_name: str,
+   825→    compare_data: dict,
+   826→    analyze_data: dict,
+   827→    dashboard_data: dict,
+   828→    report_id: str,
+   829→) -> str:
+   830→    """
+   831→    Generate a professional DOCX compliance report.
+   832→
+   833→    Returns the file path of the generated DOCX.
+   834→    """
+   835→    filename = f"compliance-report-{report_id}.docx"
+   836→    filepath = REPORTS_DIR / filename
+   837→
+   838→    now = datetime.now(timezone.utc)
+   839→    doc = Document()
+   840→
+   841→    # ─── Styles ──────────────────────────────────────────────────────────────
+   842→    style = doc.styles["Normal"]
+   843→    style.font.name = "Calibri"
+   844→    style.font.size = Pt(11)
+   845→    style.paragraph_format.space_after = Pt(6)
+   846→
+   847→    # Custom heading styles
+   848→    for level in [1, 2, 3]:
+   849→        heading_style = doc.styles[f"Heading {level}"]
+   850→        heading_style.font.color.rgb = RGBColor(0x0d, 0x94, 0x88)
+   851→
+   852→    # ─── Cover Page ──────────────────────────────────────────────────────────
+   853→    doc.add_paragraph("")
+   854→    doc.add_paragraph("")
+   855→    doc.add_paragraph("")
+   856→
+   857→    title = doc.add_heading("COMPLIANCE REPORT", level=0)
+   858→    title.alignment = WD_ALIGN_PARAGRAPH.CENTER
+   859→    for run in title.runs:
+   860→        run.font.color.rgb = RGBColor(0x0d, 0x94, 0x88)
+   861→        run.font.size = Pt(28)
+   862→
+   863→    subtitle = doc.add_paragraph()
+   864→    subtitle.alignment = WD_ALIGN_PARAGRAPH.CENTER
+   865→    run = subtitle.add_run(company_name or "Organization")
+   866→    run.font.size = Pt(16)
+   867→    run.font.color.rgb = RGBColor(0x6b, 0x72, 0x80)
+   868→
+   869→    doc.add_paragraph("")
+   870→
+   871→    # Horizontal line
+   872→    p = doc.add_paragraph()
+   873→    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+   874→    run = p.add_run("─" * 60)
+   875→    run.font.color.rgb = RGBColor(0x0d, 0x94, 0x88)
+   876→
+   877→    doc.add_paragraph("")
+   878→
+   879→    for line in [
+   880→        "AI Labour Law Change Analyzer",
+   881→        f"Analysis Date: {now.strftime('%B %d, %Y')}",
+   882→        f"Generated: {now.strftime('%Y-%m-%d %H:%M UTC')}",
+   883→        f"Report ID: {report_id}",
+   884→        f"Version: {APP_VERSION}",
+   885→    ]:
+   886→        p = doc.add_paragraph()
+   887→        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+   888→        run = p.add_run(line)
+   889→        run.font.size = Pt(11)
+   890→        run.font.color.rgb = RGBColor(0x6b, 0x72, 0x80)
+   891→
+   892→    doc.add_page_break()
+   893→
+   894→    # ─── Executive Summary ───────────────────────────────────────────────────
+   895→    doc.add_heading("1. Executive Summary", level=1)
+   896→
+   897→    overall_risk = analyze_data.get("overall_risk") or "Medium"
+   898→    overall_summary = analyze_data.get("overall_summary") or "No summary available."
+   899→    total_changes = dashboard_data.get("total_changes", 0)
+   900→
+   901→    # Risk level
+   902→    p = doc.add_paragraph()
+   903→    run = p.add_run("Overall Risk Level: ")
+   904→    run.bold = True
+   905→    run = p.add_run(overall_risk)
+   906→    run.bold = True
+   907→    risk_colors = {"High": RGBColor(0xef, 0x44, 0x44), "Medium": RGBColor(0xf5, 0x9e, 0x0b), "Low": RGBColor(0x10, 0xb9, 0x81)}
+   908→    run.font.color.rgb = risk_colors.get(overall_risk, RGBColor(0xf5, 0x9e, 0x0b))
+   909→
+   910→    p = doc.add_paragraph()
+   911→    run = p.add_run(f"Compliance Score: {dashboard_data['compliance_score']}%")
+   912→    run.bold = True
+   913→
+   914→    p = doc.add_paragraph()
+   915→    run = p.add_run(f"Total Detected Changes: {total_changes}")
+   916→    run.bold = True
+   917→
+   918→    doc.add_paragraph(overall_summary)
+   919→    doc.add_page_break()
+   920→
+   921→    # ─── Dashboard Snapshot ──────────────────────────────────────────────────
+   922→    doc.add_heading("2. Dashboard Snapshot", level=1)
+   923→
+   924→    # KPI summary table
+   925→    summary = compare_data.get("summary") or {}
+   926→    table = doc.add_table(rows=9, cols=2, style="Light Grid Accent 1")
+   927→    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+   928→
+   929→    kpi_rows = [
+   930→        ("Metric", "Value"),
+   931→        ("Added Sections", str(summary.get("added", 0))),
+   932→        ("Removed Sections", str(summary.get("removed", 0))),
+   933→        ("Modified Sections", str(summary.get("modified", 0))),
+   934→        ("High Risk Changes", str(dashboard_data["risk_distribution"].get("High", 0))),
+   935→        ("Medium Risk Changes", str(dashboard_data["risk_distribution"].get("Medium", 0))),
+   936→        ("Low Risk Changes", str(dashboard_data["risk_distribution"].get("Low", 0))),
+   937→        ("Immediate Actions", str(dashboard_data["urgency_distribution"].get("Immediate", 0))),
+   938→        ("Compliance Score", f"{dashboard_data['compliance_score']}%"),
+   939→    ]
+   940→
+   941→    for i, (metric, value) in enumerate(kpi_rows):
+   942→        table.rows[i].cells[0].text = metric
+   943→        table.rows[i].cells[1].text = value
+   944→        if i == 0:
+   945→            for cell in table.rows[i].cells:
+   946→                for paragraph in cell.paragraphs:
+   947→                    for run in paragraph.runs:
+   948→                        run.bold = True
+   949→
+   950→    doc.add_paragraph("")
+   951→
+   952→    # Add chart images
+   953→    chart_data = [
+   954→        ("Risk Distribution", _render_risk_distribution_chart(dashboard_data["risk_distribution"])),
+   955→        ("Department Impact", _render_department_impact_chart(dashboard_data["department_impacts"])),
+   956→        ("Urgency Breakdown", _render_urgency_chart(dashboard_data["urgency_distribution"])),
+   957→        ("Change Categories", _render_categories_chart(dashboard_data["change_categories"])),
+   958→    ]
+   959→
+   960→    for chart_title, chart_bytes in chart_data:
+   961→        doc.add_heading(chart_title, level=2)
+   962→        img_stream = BytesIO(chart_bytes)
+   963→        doc.add_picture(img_stream, width=Inches(5))
+   964→
+   965→    doc.add_heading("Compliance Score", level=2)
+   966→    score_stream = BytesIO(_render_compliance_score_gauge(dashboard_data["compliance_score"]))
+   967→    doc.add_picture(score_stream, width=Inches(3.5))
+   968→
+   969→    doc.add_page_break()
+   970→
+   971→    # ─── Detailed Change Analysis ────────────────────────────────────────────
+   972→    doc.add_heading("3. Detailed Change Analysis", level=1)
+   973→
+   974→    ai_changes = analyze_data.get("changes") or []
+   975→    compare_changes = compare_data.get("changes") or []
+   976→    change_map = {c.get("section", ""): c for c in compare_changes}
+   977→
+   978→    for i, ac in enumerate(ai_changes):
+   979→        section = ac.get("section", "Unknown")
+   980→        risk = ac.get("risk", "Medium")
+   981→        urgency = ac.get("urgency", "Within 30 days")
+   982→        explanation = ac.get("explanation", "")
+   983→        impact = ac.get("impact", "")
+   984→        actions = ac.get("recommended_actions", [])
+   985→        comp_entry = change_map.get(section, {})
+   986→        old_text = comp_entry.get("old_text", "")
+   987→        new_text = comp_entry.get("new_text", "")
+   988→        change_type = comp_entry.get("type", "Modified")
+   989→
+   990→        doc.add_heading(f"3.{i+1} {section}", level=2)
+   991→
+   992→        # Info table
+   993→        info_table = doc.add_table(rows=3, cols=2, style="Light Grid Accent 1")
+   994→        info_table.rows[0].cells[0].text = "Change Type"
+   995→        info_table.rows[0].cells[1].text = change_type
+   996→        info_table.rows[1].cells[0].text = "Risk Level"
+   997→        info_table.rows[1].cells[1].text = risk
+   998→        info_table.rows[2].cells[0].text = "Urgency"
+   999→        info_table.rows[2].cells[1].text = urgency
+  1000→
+  1001→        p = doc.add_paragraph()
+  1002→        run = p.add_run("AI Explanation:")
+  1003→        run.bold = True
+  1004→        doc.add_paragraph(explanation)
+  1005→
+  1006→        p = doc.add_paragraph()
+  1007→        run = p.add_run("Business Impact:")
+  1008→        run.bold = True
+  1009→        doc.add_paragraph(impact)
+  1010→
+  1011→        if old_text:
+  1012→            p = doc.add_paragraph()
+  1013→            run = p.add_run("Previous Text:")
+  1014→            run.bold = True
+  1015→            p = doc.add_paragraph(old_text[:500])
+  1016→            p.style.font.size = Pt(9)
+  1017→
+  1018→        if new_text:
+  1019→            p = doc.add_paragraph()
+  1020→            run = p.add_run("Updated Text:")
+  1021→            run.bold = True
+  1022→            p = doc.add_paragraph(new_text[:500])
+  1023→            p.style.font.size = Pt(9)
+  1024→
+  1025→        if actions:
+  1026→            p = doc.add_paragraph()
+  1027→            run = p.add_run("Recommended Actions:")
+  1028→            run.bold = True
+  1029→            for action in actions:
+  1030→                doc.add_paragraph(action, style="List Bullet")
+  1031→
+  1032→    doc.add_page_break()
+  1033→
+  1034→    # ─── Compliance Checklist ────────────────────────────────────────────────
+  1035→    doc.add_heading("4. Compliance Checklist", level=1)
+  1036→
+  1037→    checklist = analyze_data.get("compliance_checklist") or []
+  1038→    for item in checklist:
+  1039→        clean = item.lstrip("☐").strip()
+  1040→        doc.add_paragraph(f"☐ {clean}", style="List Bullet")
+  1041→
+  1042→    if not checklist:
+  1043→        doc.add_paragraph("No checklist items generated.")
+  1044→
+  1045→    doc.add_page_break()
+  1046→
+  1047→    # ─── Executive Recommendations ───────────────────────────────────────────
+  1048→    doc.add_heading("5. Executive Recommendations", level=1)
+  1049→
+  1050→    immediate = [ac for ac in ai_changes if ac.get("urgency") == "Immediate"]
+  1051→    within_30 = [ac for ac in ai_changes if ac.get("urgency") == "Within 30 days"]
+  1052→    future = [ac for ac in ai_changes if ac.get("urgency") == "Future"]
+  1053→
+  1054→    for group_name, group_items in [
+  1055→        ("Immediate Actions", immediate),
+  1056→        ("Within 30 Days", within_30),
+  1057→        ("Future Considerations", future),
+  1058→    ]:
+  1059→        doc.add_heading(group_name, level=2)
+  1060→        if group_items:
+  1061→            for item in group_items:
+  1062→                section_name = item.get("section", "Unknown")
+  1063→                actions = item.get("recommended_actions", [])
+  1064→                risk_level = item.get("risk", "Medium")
+  1065→
+  1066→                p = doc.add_paragraph()
+  1067→                run = p.add_run(f"{section_name} (Risk: {risk_level})")
+  1068→                run.bold = True
+  1069→
+  1070→                for action in actions:
+  1071→                    doc.add_paragraph(f"→ {action}", style="List Bullet")
+  1072→        else:
+  1073→            doc.add_paragraph("No items in this category.")
+  1074→
+  1075→    doc.add_page_break()
+  1076→
+  1077→    # ─── Appendix ────────────────────────────────────────────────────────────
+  1078→    doc.add_heading("6. Appendix", level=1)
+  1079→
+  1080→    doc.add_heading("Comparison Summary", level=2)
+  1081→    summary_table = doc.add_table(rows=5, cols=2, style="Light Grid Accent 1")
+  1082→    summary_rows = [
+  1083→        ("Metric", "Count"),
+  1084→        ("Added", str(summary.get("added", 0))),
+  1085→        ("Removed", str(summary.get("removed", 0))),
+  1086→        ("Modified", str(summary.get("modified", 0))),
+  1087→        ("Unchanged", str(summary.get("unchanged", 0))),
+  1088→    ]
+  1089→    for i, (metric, value) in enumerate(summary_rows):
+  1090→        summary_table.rows[i].cells[0].text = metric
+  1091→        summary_table.rows[i].cells[1].text = value
+  1092→
+  1093→    doc.add_heading("System Information", level=2)
+  1094→    sys_table = doc.add_table(rows=6, cols=2, style="Light Grid Accent 1")
+  1095→    sys_rows = [
+  1096→        ("Property", "Value"),
+  1097→        ("Application", "AI Labour Law Change Analyzer"),
+  1098→        ("Version", APP_VERSION),
+  1099→        ("Report ID", report_id),
+  1100→        ("Generated At", now.strftime("%Y-%m-%d %H:%M:%S UTC")),
+  1101→        ("Company", company_name or "N/A"),
+  1102→    ]
+  1103→    for i, (prop, val) in enumerate(sys_rows):
+  1104→        sys_table.rows[i].cells[0].text = prop
+  1105→        sys_table.rows[i].cells[1].text = val
+  1106→
+  1107→    doc.add_heading("Document Statistics", level=2)
+  1108→    stats_table = doc.add_table(rows=7, cols=2, style="Light Grid Accent 1")
+  1109→    stats_rows = [
+  1110→        ("Statistic", "Value"),
+  1111→        ("Total Changes Analyzed", str(total_changes)),
+  1112→        ("AI Analysis Sections", str(len(ai_changes))),
+  1113→        ("Compliance Checklist Items", str(len(checklist))),
+  1114→        ("Affected Departments", str(len(analyze_data.get("affected_departments") or []))),
+  1115→        ("High Risk Changes", str(dashboard_data["risk_distribution"].get("High", 0))),
+  1116→        ("Immediate Actions Required", str(dashboard_data["urgency_distribution"].get("Immediate", 0))),
+  1117→    ]
+  1118→    for i, (stat, val) in enumerate(stats_rows):
+  1119→        stats_table.rows[i].cells[0].text = stat
+  1120→        stats_table.rows[i].cells[1].text = val
+  1121→
+  1122→    # Save the document
+  1123→    doc.save(str(filepath))
+  1124→    return str(filepath)
+  1125→
+  1126→
+  1127→# ─── Main Report Generation Entry Point ───────────────────────────────────────────
+  1128→
+  1129→
+  1130→def generate_report(
+  1131→    company_name: str,
+  1132→    format_type: str,  # "pdf", "docx", or "both"
+  1133→    compare_data: dict,
+  1134→    analyze_data: dict,
+  1135→) -> dict:
+  1136→    """
+  1137→    Generate compliance report(s) in the specified format(s).
+  1138→
+  1139→    Args:
+  1140→        company_name: Name of the company for the report cover page.
+  1141→        format_type: "pdf", "docx", or "both".
+  1142→        compare_data: Comparison results from the comparison engine.
+  1143→        analyze_data: AI analysis results from GLM.
+  1144→
+  1145→    Returns:
+  1146→        Dictionary with success status, report_id, and list of generated files.
+  1147→    """
+  1148→    report_id = str(uuid.uuid4())[:8]
+  1149→
+  1150→    # Compute dashboard data
+  1151→    dashboard_data = compute_dashboard_data_for_report(compare_data, analyze_data)
+  1152→
+  1153→    generated_files = []
+  1154→
+  1155→    try:
+  1156→        if format_type in ("pdf", "both"):
+  1157→            pdf_path = generate_pdf_report(
+  1158→                company_name=company_name,
+  1159→                compare_data=compare_data,
+  1160→                analyze_data=analyze_data,
+  1161→                dashboard_data=dashboard_data,
+  1162→                report_id=report_id,
+  1163→            )
+  1164→            generated_files.append({
+  1165→                "format": "pdf",
+  1166→                "filename": os.path.basename(pdf_path),
+  1167→                "filepath": pdf_path,
+  1168→                "size": os.path.getsize(pdf_path),
+  1169→            })
+  1170→
+  1171→        if format_type in ("docx", "both"):
+  1172→            docx_path = generate_docx_report(
+  1173→                company_name=company_name,
+  1174→                compare_data=compare_data,
+  1175→                analyze_data=analyze_data,
+  1176→                dashboard_data=dashboard_data,
+  1177→                report_id=report_id,
+  1178→            )
+  1179→            generated_files.append({
+  1180→                "format": "docx",
+  1181→                "filename": os.path.basename(docx_path),
+  1182→                "filepath": docx_path,
+  1183→                "size": os.path.getsize(docx_path),
+  1184→            })
+  1185→
+  1186→        return {
+  1187→            "success": True,
+  1188→            "report_id": report_id,
+  1189→            "generated_at": datetime.now(timezone.utc).isoformat(),
+  1190→            "company_name": company_name,
+  1191→            "files": generated_files,
+  1192→            "error": None,
+  1193→        }
+  1194→
+  1195→    except Exception as e:
+  1196→        # Clean up any partially generated files
+  1197→        for f in generated_files:
+  1198→            try:
+  1199→                os.remove(f["filepath"])
+  1200→            except OSError:
+  1201→                pass
+  1202→
+  1203→        return {
+  1204→            "success": False,
+  1205→            "report_id": report_id,
+  1206→            "generated_at": datetime.now(timezone.utc).isoformat(),
+  1207→            "company_name": company_name,
+  1208→            "files": [],
+  1209→            "error": str(e),
+  1210→        }
+  1211→
+  1212→
+  1213→def list_reports() -> list:
+  1214→    """List all generated reports in the reports directory."""
+  1215→    reports = []
+  1216→    if not REPORTS_DIR.exists():
+  1217→        return reports
+  1218→
+  1219→    for filepath in sorted(REPORTS_DIR.iterdir(), key=lambda f: f.stat().st_mtime, reverse=True):
+  1220→        if filepath.suffix not in (".pdf", ".docx"):
+  1221→            continue
+  1222→
+  1223→        stat = filepath.stat()
+  1224→        # Extract report_id from filename: compliance-report-{id}.{ext}
+  1225→        name_parts = filepath.stem.replace("compliance-report-", "").split("-")
+  1226→        report_id = name_parts[0] if name_parts else "unknown"
+  1227→
+  1228→        reports.append({
+  1229→            "filename": filepath.name,
+  1230→            "format": filepath.suffix.lstrip("."),
+  1231→            "size": stat.st_size,
+  1232→            "created_at": datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat(),
+  1233→            "report_id": report_id,
+  1234→        })
+  1235→
+  1236→    return reports
+  1237→
+  1238→
+  1239→def delete_report(filename: str) -> bool:
+  1240→    """Delete a report file by filename. Returns True if deleted."""
+  1241→    filepath = REPORTS_DIR / filename
+  1242→    if not filepath.exists():
+  1243→        return False
+  1244→    # Security: ensure the file is in the reports directory
+  1245→    if not str(filepath.resolve()).startswith(str(REPORTS_DIR.resolve())):
+  1246→        return False
+  1247→    filepath.unlink()
+  1248→    return True
+  1249→
+  1250→
+  1251→def get_report_path(filename: str) -> Optional[str]:
+  1252→    """Get the full path for a report file. Returns None if not found."""
+  1253→    filepath = REPORTS_DIR / filename
+  1254→    if not filepath.exists():
+  1255→        return None
+  1256→    # Security: ensure the file is in the reports directory
+  1257→    if not str(filepath.resolve()).startswith(str(REPORTS_DIR.resolve())):
+  1258→        return None
+  1259→    return str(filepath)
+  1260→
+  1261→
+  1262→# ─── CLI Interface ─────────────────────────────────────────────────────────────────
+  1263→# When called from command line, read request JSON from stdin and output result.
+  1264→#
+  1265→# Usage: echo '{"company_name":"...","format":"pdf","compare_data":{...},"analyze_data":{...}}' | python3 report_service.py
+  1266→# Output: JSON object written to stdout
+  1267→#
+  1268→# Commands:
+  1269→#   generate - Generate report (default, reads from stdin)
+  1270→#   list     - List all reports
+  1271→#   delete   - Delete a report (filename as arg)
+  1272→
+  1273→if __name__ == "__main__":
+  1274→    import sys
+  1275→
+  1276→    if len(sys.argv) > 1 and sys.argv[1] == "list":
+  1277→        reports = list_reports()
+  1278→        print(json.dumps({"success": True, "reports": reports}))
+  1279→    elif len(sys.argv) > 2 and sys.argv[1] == "delete":
+  1280→        filename = sys.argv[2]
+  1281→        deleted = delete_report(filename)
+  1282→        if deleted:
+  1283→            print(json.dumps({"success": True, "message": f"Report '{filename}' deleted."}))
+  1284→        else:
+  1285→            print(json.dumps({"success": False, "message": f"Report '{filename}' not found."}))
+  1286→    else:
+  1287→        # Generate report - read from stdin
+  1288→        input_text = sys.stdin.read()
+  1289→        try:
+  1290→            request = json.loads(input_text)
+  1291→            result = generate_report(
+  1292→                company_name=request.get("company_name", "Organization"),
+  1293→                format_type=request.get("format", "both"),
+  1294→                compare_data=request.get("compare_data", {}),
+  1295→                analyze_data=request.get("analyze_data", {}),
+  1296→            )
+  1297→            print(json.dumps(result))
+  1298→        except json.JSONDecodeError as e:
+  1299→            print(json.dumps({
+  1300→                "success": False,
+  1301→                "error": f"Invalid JSON input: {str(e)}",
+  1302→            }))
+  1303→            sys.exit(1)
+  1304→        except Exception as e:
+  1305→            print(json.dumps({
+  1306→                "success": False,
+  1307→                "error": str(e),
+  1308→            }))
+  1309→            sys.exit(1)
+  1310→
