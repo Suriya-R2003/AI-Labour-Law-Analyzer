@@ -41,6 +41,8 @@ import {
   FileDown,
   History,
   FileUp,
+  ClipboardList,
+  LayoutDashboard,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -54,6 +56,9 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { DashboardSection } from '@/components/dashboard';
+import { HistorySection } from '@/components/history-section';
+import { AuditSection } from '@/components/audit-section';
+import { DashboardStatistics } from '@/components/dashboard-statistics';
 import {
   computeDashboardData,
   type DashboardFilter,
@@ -67,6 +72,7 @@ const COMPARE_API = '/api/compare';
 const ANALYZE_API = '/api/analyze';
 const GENERATE_REPORT_API = '/api/generate-report';
 const REPORTS_API = '/api/reports';
+const SAVE_ANALYSIS_API = '/api/analysis/save';
 
 // ─── Types ────────────────────────────────────────────────────────────────────────
 
@@ -209,7 +215,7 @@ const ACCEPTED_TYPE = 'application/pdf';
 const PREVIEW_LENGTH = 1000;
 
 const PROJECT_INFO = {
-  version: '6.0',
+  version: '7.0',
   description:
     'Automatically compare labour law documents, detect amendments, and generate compliance summaries using AI.',
   features: [
@@ -219,8 +225,9 @@ const PROJECT_INFO = {
     { icon: Shield, label: 'Risk Assessment', desc: 'Classify changes by risk and urgency' },
     { icon: Activity, label: 'Executive Dashboard', desc: 'Analytics, charts, and compliance score' },
     { icon: FileOutput, label: 'Report Generator', desc: 'PDF/DOCX compliance reports' },
+    { icon: History, label: 'History & Audit', desc: 'Version tracking & audit trail' },
   ],
-  techStack: ['Next.js 16', 'TypeScript', 'FastAPI', 'pdfplumber', 'GLM AI', 'Recharts', 'ReportLab', 'python-docx'],
+  techStack: ['Next.js 16', 'TypeScript', 'FastAPI', 'pdfplumber', 'GLM AI', 'Recharts', 'Prisma', 'SQLite'],
 };
 
 /** Change type badge color config */
@@ -956,6 +963,9 @@ export default function Home() {
   // Dashboard filter state (interactive filtering from dashboard clicks)
   const [dashboardFilter, setDashboardFilter] = useState<DashboardFilter>({ type: 'none', value: '' });
 
+  // Phase 7: Active tab state (Analyzer / History / Audit)
+  const [activeTab, setActiveTab] = useState<'analyzer' | 'history' | 'audit'>('analyzer');
+
   // Report generation state
   const [isGeneratingReport, setIsGeneratingReport] = useState(false);
   const [reportCompanyName, setReportCompanyName] = useState('Organization');
@@ -1085,6 +1095,48 @@ export default function Home() {
         await new Promise((resolve) => setTimeout(resolve, 1000));
         setAnalyzeResult(data);
         loadReportHistory();
+
+        // Phase 7: Auto-save analysis to database for history tracking
+        try {
+          const dashboardData = computeDashboardData(compareResult, data);
+          await fetch(SAVE_ANALYSIS_API, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              companyName: reportCompanyName,
+              oldDocumentName: uploadResult?.old_document?.filename || oldFile?.name || 'Unknown',
+              newDocumentName: uploadResult?.new_document?.filename || newFile?.name || 'Unknown',
+              oldDocumentPages: uploadResult?.old_document?.extraction?.pages || 0,
+              newDocumentPages: uploadResult?.new_document?.extraction?.pages || 0,
+              comparisonSummary: compareResult?.summary || null,
+              aiSummary: data.overall_summary || '',
+              complianceScore: dashboardData?.complianceScore?.score || 0,
+              overallRisk: data.overall_risk || 'Medium',
+              affectedDepartments: data.affected_departments || [],
+              checklist: data.compliance_checklist || [],
+              dashboardMetrics: dashboardData || {},
+              documents: uploadResult ? [
+                {
+                  label: 'old',
+                  originalName: uploadResult.old_document?.filename || oldFile?.name || '',
+                  filePath: uploadResult.old_document?.saved_path || '',
+                  fileSize: uploadResult.old_document?.size || 0,
+                  pageCount: uploadResult.old_document?.extraction?.pages || 0,
+                },
+                {
+                  label: 'new',
+                  originalName: uploadResult.new_document?.filename || newFile?.name || '',
+                  filePath: uploadResult.new_document?.saved_path || '',
+                  fileSize: uploadResult.new_document?.size || 0,
+                  pageCount: uploadResult.new_document?.extraction?.pages || 0,
+                },
+              ] : [],
+            }),
+          });
+        } catch (saveErr) {
+          console.error('Failed to auto-save analysis:', saveErr);
+          // Non-critical — analysis still works even if save fails
+        }
       } else {
         setAnalyzeError(data.error || 'AI analysis completed with errors.');
         if (data.overall_summary || data.changes) {
@@ -1492,6 +1544,56 @@ export default function Home() {
 
         {/* Main content area */}
         <main className="flex-1 flex flex-col">
+          {/* ── Phase 7: Tab Navigation ───────────────────────────────── */}
+          <div className="sticky top-0 z-10 bg-background/95 backdrop-blur border-b px-6 sm:px-12 py-3">
+            <div className="flex items-center gap-2">
+              <Button
+                variant={activeTab === 'analyzer' ? 'default' : 'ghost'}
+                size="sm"
+                onClick={() => setActiveTab('analyzer')}
+                className={activeTab === 'analyzer' ? 'bg-teal-600 hover:bg-teal-700 text-white' : ''}
+              >
+                <Scale className="h-4 w-4 mr-1" />
+                Analyzer
+              </Button>
+              <Button
+                variant={activeTab === 'history' ? 'default' : 'ghost'}
+                size="sm"
+                onClick={() => setActiveTab('history')}
+                className={activeTab === 'history' ? 'bg-teal-600 hover:bg-teal-700 text-white' : ''}
+              >
+                <History className="h-4 w-4 mr-1" />
+                History
+              </Button>
+              <Button
+                variant={activeTab === 'audit' ? 'default' : 'ghost'}
+                size="sm"
+                onClick={() => setActiveTab('audit')}
+                className={activeTab === 'audit' ? 'bg-teal-600 hover:bg-teal-700 text-white' : ''}
+              >
+                <ClipboardList className="h-4 w-4 mr-1" />
+                Audit Trail
+              </Button>
+            </div>
+          </div>
+
+          {/* ── History Tab Content ────────────────────────────────────── */}
+          {activeTab === 'history' && (
+            <section className="px-6 sm:px-12 py-8">
+              <HistorySection onError={(msg) => setErrorMsg(msg)} />
+            </section>
+          )}
+
+          {/* ── Audit Tab Content ────────────────────────────────────── */}
+          {activeTab === 'audit' && (
+            <section className="px-6 sm:px-12 py-8">
+              <AuditSection onError={(msg) => setErrorMsg(msg)} />
+            </section>
+          )}
+
+          {/* ── Analyzer Tab Content (existing functionality) ────────── */}
+          {activeTab === 'analyzer' && (
+          <>
           {/* ── Hero Section ────────────────────────────────────────────── */}
           <section className="relative overflow-hidden">
             {/* Background gradient overlay */}
@@ -1993,6 +2095,16 @@ export default function Home() {
             )}
           </AnimatePresence>
 
+          {/* ── Dashboard Statistics (Phase 7) ─────────────────────────────── */}
+          <motion.section
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5 }}
+            className="px-6 sm:px-12 py-6"
+          >
+            <DashboardStatistics />
+          </motion.section>
+
           {/* ── Executive Dashboard ───────────────────────────────────────── */}
           <AnimatePresence>
             {hasAIAnalysis && !isAnalyzing && analyzeResult?.success && dashboardData && (
@@ -2491,6 +2603,8 @@ export default function Home() {
               <span>Version {PROJECT_INFO.version}</span>
             </div>
           </footer>
+          </>
+          )}
         </main>
       </div>
     </div>

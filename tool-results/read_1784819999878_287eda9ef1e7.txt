@@ -1,0 +1,843 @@
+     1→'use client';
+     2→
+     3→import { motion } from 'framer-motion';
+     4→import {
+     5→  PieChart,
+     6→  Pie,
+     7→  Cell,
+     8→  BarChart,
+     9→  Bar,
+    10→  XAxis,
+    11→  YAxis,
+    12→  Tooltip,
+    13→  ResponsiveContainer,
+    14→} from 'recharts';
+    15→import {
+    16→  Shield,
+    17→  TrendingUp,
+    18→  AlertTriangle,
+    19→  CheckCircle2,
+    20→  Building2,
+    21→  ListChecks,
+    22→  Clock,
+    23→  Plus,
+    24→  Minus,
+    25→  RefreshCw,
+    26→  GitCompare,
+    27→  Brain,
+    28→  Download,
+    29→  Gauge,
+    30→  Lightbulb,
+    31→  Layers,
+    32→  ArrowUpRight,
+    33→  Activity,
+    34→  Info,
+    35→} from 'lucide-react';
+    36→import { Card, CardContent } from '@/components/ui/card';
+    37→import { Badge } from '@/components/ui/badge';
+    38→import { Button } from '@/components/ui/button';
+    39→import {
+    40→  type DashboardData,
+    41→  type DashboardFilter,
+    42→  type RiskDistribution,
+    43→  type DepartmentImpact,
+    44→  type ChangeCategory,
+    45→  type UrgencyDistribution,
+    46→  type ComplianceScoreResult,
+    47→  type ExecutiveInsight,
+    48→} from '@/lib/dashboard-utils';
+    49→
+    50→// ─── Chart Colors ──────────────────────────────────────────────────────────────
+    51→
+    52→const RISK_COLORS = {
+    53→  High: '#ef4444',
+    54→  Medium: '#f59e0b',
+    55→  Low: '#10b981',
+    56→};
+    57→
+    58→const URGENCY_COLORS = {
+    59→  Immediate: '#ef4444',
+    60→  'Within 30 days': '#f59e0b',
+    61→  Future: '#6b7280',
+    62→};
+    63→
+    64→const DEPARTMENT_COLORS = [
+    65→  '#0d9488', // teal
+    66→  '#f59e0b', // amber
+    67→  '#ef4444', // red
+    68→  '#8b5cf6', // violet
+    69→  '#3b82f6', // blue
+    70→  '#6b7280', // gray
+    71→];
+    72→
+    73→const CATEGORY_COLORS = [
+    74→  '#0d9488', '#f59e0b', '#ef4444', '#8b5cf6', '#3b82f6',
+    75→  '#10b981', '#ec4899', '#6b7280',
+    76→];
+    77→
+    78→// ─── Recharts Custom Components ────────────────────────────────────────────────
+    79→
+    80→/** Custom pie chart label */
+    81→function renderCustomLabel({
+    82→  cx,
+    83→  cy,
+    84→  midAngle,
+    85→  innerRadius,
+    86→  outerRadius,
+    87→  percent,
+    88→  name,
+    89→}: {
+    90→  cx: number;
+    91→  cy: number;
+    92→  midAngle: number;
+    93→  innerRadius: number;
+    94→  outerRadius: number;
+    95→  percent: number;
+    96→  name: string;
+    97→}) {
+    98→  if (percent < 0.05) return null;
+    99→  const RADIAN = Math.PI / 180;
+   100→  const radius = innerRadius + (outerRadius - innerRadius) * 0.5;
+   101→  const x = cx + radius * Math.cos(-midAngle * RADIAN);
+   102→  const y = cy + radius * Math.sin(-midAngle * RADIAN);
+   103→
+   104→  return (
+   105→    <text
+   106→      x={x}
+   107→      y={y}
+   108→      fill="white"
+   109→      textAnchor="middle"
+   110→      dominantBaseline="central"
+   111→      fontSize={12}
+   112→      fontWeight={600}
+   113→    >
+   114→      {`${(percent * 100).toFixed(0)}%`}
+   115→    </text>
+   116→  );
+   117→}
+   118→
+   119→/** Custom tooltip for charts */
+   120→function ChartTooltip({
+   121→  active,
+   122→  payload,
+   123→  label,
+   124→}: {
+   125→  active?: boolean;
+   126→  payload?: Array<{ name: string; value: number; color: string }>;
+   127→  label?: string;
+   128→}) {
+   129→  if (!active || !payload?.length) return null;
+   130→
+   131→  return (
+   132→    <div className="rounded-lg border bg-popover px-3 py-2 shadow-md text-sm">
+   133→      <p className="font-medium mb-1">{label || payload[0].name}</p>
+   134→      {payload.map((entry, index) => (
+   135→        <div key={index} className="flex items-center gap-2">
+   136→          <div className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: entry.color }} />
+   137→          <span className="text-muted-foreground">{entry.name}:</span>
+   138→          <span className="font-semibold">{entry.value}</span>
+   139→        </div>
+   140→      ))}
+   141→    </div>
+   142→  );
+   143→}
+   144→
+   145→// ─── KPI Card ──────────────────────────────────────────────────────────────────
+   146→
+   147→function KPICard({
+   148→  label,
+   149→  value,
+   150→  icon: Icon,
+   151→  color,
+   152→  filterType,
+   153→  filterValue,
+   154→  isActive,
+   155→  onClick,
+   156→}: {
+   157→  label: string;
+   158→  value: string | number;
+   159→  icon: React.ElementType;
+   160→  color: string;
+   161→  filterType?: DashboardFilter['type'];
+   162→  filterValue?: string;
+   163→  isActive?: boolean;
+   164→  onClick?: (type: DashboardFilter['type'], value: string) => void;
+   165→}) {
+   166→  const clickable = onClick && filterType && filterValue;
+   167→
+   168→  return (
+   169→    <motion.div
+   170→      whileHover={clickable ? { scale: 1.03, y: -2 } : {}}
+   171→      whileTap={clickable ? { scale: 0.98 } : {}}
+   172→      className={`
+   173→        relative rounded-xl border p-4 shadow-sm transition-all duration-200
+   174→        ${clickable ? 'cursor-pointer hover:shadow-md' : ''}
+   175→        ${isActive ? 'ring-2 ring-teal-500 shadow-md' : ''}
+   176→      `}
+   177→      onClick={() => clickable && onClick(filterType!, filterValue!)}
+   178→    >
+   179→      <div className="flex items-center gap-3">
+   180→        <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${color}`}>
+   181→          <Icon className="h-5 w-5 text-white" />
+   182→        </div>
+   183→        <div>
+   184→          <p className="text-2xl font-bold leading-none">{value}</p>
+   185→          <p className="text-xs text-muted-foreground mt-1">{label}</p>
+   186→        </div>
+   187→      </div>
+   188→      {clickable && (
+   189→        <ArrowUpRight className="absolute top-2 right-2 h-3.5 w-3.5 text-muted-foreground/50" />
+   190→      )}
+   191→    </motion.div>
+   192→  );
+   193→}
+   194→
+   195→// ─── Risk Distribution Chart ──────────────────────────────────────────────────
+   196→
+   197→function RiskDistributionChart({
+   198→  data,
+   199→  activeRisk,
+   200→  onRiskClick,
+   201→}: {
+   202→  data: RiskDistribution;
+   203→  activeRisk?: string;
+   204→  onRiskClick?: (risk: string) => void;
+   205→}) {
+   206→  const chartData = [
+   207→    { name: 'High', value: data.High, color: RISK_COLORS.High },
+   208→    { name: 'Medium', value: data.Medium, color: RISK_COLORS.Medium },
+   209→    { name: 'Low', value: data.Low, color: RISK_COLORS.Low },
+   210→  ].filter((d) => d.value > 0);
+   211→
+   212→  if (chartData.length === 0) {
+   213→    return (
+   214→      <div className="flex items-center justify-center h-48 text-muted-foreground text-sm">
+   215→        No risk data available
+   216→      </div>
+   217→    );
+   218→  }
+   219→
+   220→  return (
+   221→    <div className="flex flex-col items-center">
+   222→      <ResponsiveContainer width="100%" height={200}>
+   223→        <PieChart>
+   224→          <Pie
+   225→            data={chartData}
+   226→            cx="50%"
+   227→            cy="50%"
+   228→            innerRadius={50}
+   229→            outerRadius={80}
+   230→            paddingAngle={3}
+   231→            dataKey="value"
+   232→            labelLine={false}
+   233→            label={renderCustomLabel}
+   234→            animationBegin={0}
+   235→            animationDuration={800}
+   236→            onClick={(entry) => onRiskClick?.(entry.name)}
+   237→            style={{ cursor: onRiskClick ? 'pointer' : 'default' }}
+   238→          >
+   239→            {chartData.map((entry, index) => (
+   240→              <Cell
+   241→                key={`cell-${index}`}
+   242→                fill={entry.color}
+   243→                opacity={activeRisk && activeRisk !== entry.name ? 0.4 : 1}
+   244→                className="transition-opacity duration-200"
+   245→              />
+   246→            ))}
+   247→          </Pie>
+   248→          <Tooltip content={<ChartTooltip />} />
+   249→        </PieChart>
+   250→      </ResponsiveContainer>
+   251→      <div className="flex items-center gap-4 mt-2">
+   252→        {chartData.map((entry) => (
+   253→          <button
+   254→            key={entry.name}
+   255→            onClick={() => onRiskClick?.(entry.name)}
+   256→            className={`flex items-center gap-1.5 text-xs font-medium transition-opacity ${
+   257→              activeRisk && activeRisk !== entry.name ? 'opacity-40' : 'opacity-100 hover:opacity-80'
+   258→            }`}
+   259→          >
+   260→            <div className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: entry.color }} />
+   261→            {entry.name} ({entry.value})
+   262→          </button>
+   263→        ))}
+   264→      </div>
+   265→    </div>
+   266→  );
+   267→}
+   268→
+   269→// ─── Department Impact Chart ──────────────────────────────────────────────────
+   270→
+   271→function DepartmentImpactChart({
+   272→  data,
+   273→  activeDepartment,
+   274→  onDepartmentClick,
+   275→}: {
+   276→  data: DepartmentImpact[];
+   277→  activeDepartment?: string;
+   278→  onDepartmentClick?: (dept: string) => void;
+   279→}) {
+   280→  if (data.length === 0) {
+   281→    return (
+   282→      <div className="flex items-center justify-center h-48 text-muted-foreground text-sm">
+   283→        No department data available
+   284→      </div>
+   285→    );
+   286→  }
+   287→
+   288→  return (
+   289→    <div>
+   290→      <ResponsiveContainer width="100%" height={220}>
+   291→        <BarChart data={data} layout="vertical" margin={{ left: 10, right: 20, top: 5, bottom: 5 }}>
+   292→          <XAxis type="number" allowDecimals={false} tick={{ fontSize: 12 }} />
+   293→          <YAxis
+   294→            type="category"
+   295→            dataKey="department"
+   296→            width={80}
+   297→            tick={{ fontSize: 12 }}
+   298→          />
+   299→          <Tooltip content={<ChartTooltip />} />
+   300→          <Bar
+   301→            dataKey="count"
+   302→            name="Changes"
+   303→            radius={[0, 6, 6, 0]}
+   304→            animationDuration={800}
+   305→            onClick={(entry) => onDepartmentClick?.(entry.department)}
+   306→            style={{ cursor: onDepartmentClick ? 'pointer' : 'default' }}
+   307→          >
+   308→            {data.map((entry, index) => (
+   309→              <Cell
+   310→                key={`cell-${index}`}
+   311→                fill={DEPARTMENT_COLORS[index % DEPARTMENT_COLORS.length]}
+   312→                opacity={activeDepartment && activeDepartment !== entry.department ? 0.35 : 1}
+   313→              />
+   314→            ))}
+   315→          </Bar>
+   316→        </BarChart>
+   317→      </ResponsiveContainer>
+   318→      <div className="flex flex-wrap gap-2 mt-3">
+   319→        {data.map((dept, index) => (
+   320→          <button
+   321→            key={dept.department}
+   322→            onClick={() => onDepartmentClick?.(dept.department)}
+   323→            className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium border transition-all ${
+   324→              activeDepartment === dept.department
+   325→                ? 'border-teal-500 bg-teal-50 dark:bg-teal-900/20 shadow-sm'
+   326→                : 'border-transparent hover:bg-muted/50'
+   327→            } ${activeDepartment && activeDepartment !== dept.department ? 'opacity-40' : ''}`}
+   328→          >
+   329→            <div
+   330→              className="h-2 w-2 rounded-full"
+   331→              style={{ backgroundColor: DEPARTMENT_COLORS[index % DEPARTMENT_COLORS.length] }}
+   332→            />
+   333→            {dept.department} ({dept.count})
+   334→          </button>
+   335→        ))}
+   336→      </div>
+   337→    </div>
+   338→  );
+   339→}
+   340→
+   341→// ─── Change Categories Chart ──────────────────────────────────────────────────
+   342→
+   343→function ChangeCategoriesChart({
+   344→  data,
+   345→  activeCategory,
+   346→  onCategoryClick,
+   347→}: {
+   348→  data: ChangeCategory[];
+   349→  activeCategory?: string;
+   350→  onCategoryClick?: (category: string) => void;
+   351→}) {
+   352→  if (data.length === 0) {
+   353→    return (
+   354→      <div className="flex items-center justify-center h-48 text-muted-foreground text-sm">
+   355→        No category data available
+   356→      </div>
+   357→    );
+   358→  }
+   359→
+   360→  return (
+   361→    <div>
+   362→      <ResponsiveContainer width="100%" height={220}>
+   363→        <BarChart data={data} margin={{ left: 0, right: 20, top: 5, bottom: 5 }}>
+   364→          <XAxis
+   365→            dataKey="category"
+   366→            tick={{ fontSize: 11 }}
+   367→            angle={-30}
+   368→            textAnchor="end"
+   369→            height={60}
+   370→          />
+   371→          <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+   372→          <Tooltip content={<ChartTooltip />} />
+   373→          <Bar
+   374→            dataKey="count"
+   375→            name="Changes"
+   376→            radius={[6, 6, 0, 0]}
+   377→            animationDuration={800}
+   378→            onClick={(entry) => onCategoryClick?.(entry.category)}
+   379→            style={{ cursor: onCategoryClick ? 'pointer' : 'default' }}
+   380→          >
+   381→            {data.map((entry, index) => (
+   382→              <Cell
+   383→                key={`cell-${index}`}
+   384→                fill={CATEGORY_COLORS[index % CATEGORY_COLORS.length]}
+   385→                opacity={activeCategory && activeCategory !== entry.category ? 0.35 : 1}
+   386→              />
+   387→            ))}
+   388→          </Bar>
+   389→        </BarChart>
+   390→      </ResponsiveContainer>
+   391→    </div>
+   392→  );
+   393→}
+   394→
+   395→// ─── Urgency Timeline Chart ───────────────────────────────────────────────────
+   396→
+   397→function UrgencyTimelineChart({
+   398→  data,
+   399→  activeUrgency,
+   400→  onUrgencyClick,
+   401→}: {
+   402→  data: UrgencyDistribution;
+   403→  activeUrgency?: string;
+   404→  onUrgencyClick?: (urgency: string) => void;
+   405→}) {
+   406→  const chartData = [
+   407→    { name: 'Immediate', value: data.Immediate, color: URGENCY_COLORS.Immediate },
+   408→    { name: 'Within 30 days', value: data['Within 30 days'], color: URGENCY_COLORS['Within 30 days'] },
+   409→    { name: 'Future', value: data.Future, color: URGENCY_COLORS.Future },
+   410→  ].filter((d) => d.value > 0);
+   411→
+   412→  if (chartData.length === 0) {
+   413→    return (
+   414→      <div className="flex items-center justify-center h-48 text-muted-foreground text-sm">
+   415→        No urgency data available
+   416→      </div>
+   417→    );
+   418→  }
+   419→
+   420→  return (
+   421→    <div className="flex flex-col items-center">
+   422→      <ResponsiveContainer width="100%" height={200}>
+   423→        <PieChart>
+   424→          <Pie
+   425→            data={chartData}
+   426→            cx="50%"
+   427→            cy="50%"
+   428→            innerRadius={50}
+   429→            outerRadius={80}
+   430→            paddingAngle={3}
+   431→            dataKey="value"
+   432→            labelLine={false}
+   433→            label={renderCustomLabel}
+   434→            animationBegin={0}
+   435→            animationDuration={800}
+   436→            onClick={(entry) => onUrgencyClick?.(entry.name)}
+   437→            style={{ cursor: onUrgencyClick ? 'pointer' : 'default' }}
+   438→          >
+   439→            {chartData.map((entry, index) => (
+   440→              <Cell
+   441→                key={`cell-${index}`}
+   442→                fill={entry.color}
+   443→                opacity={activeUrgency && activeUrgency !== entry.name ? 0.4 : 1}
+   444→              />
+   445→            ))}
+   446→          </Pie>
+   447→          <Tooltip content={<ChartTooltip />} />
+   448→        </PieChart>
+   449→      </ResponsiveContainer>
+   450→      <div className="flex items-center gap-4 mt-2">
+   451→        {chartData.map((entry) => (
+   452→          <button
+   453→            key={entry.name}
+   454→            onClick={() => onUrgencyClick?.(entry.name)}
+   455→            className={`flex items-center gap-1.5 text-xs font-medium transition-opacity ${
+   456→              activeUrgency && activeUrgency !== entry.name ? 'opacity-40' : 'opacity-100 hover:opacity-80'
+   457→            }`}
+   458→          >
+   459→            <div className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: entry.color }} />
+   460→            {entry.name} ({entry.value})
+   461→          </button>
+   462→        ))}
+   463→      </div>
+   464→    </div>
+   465→  );
+   466→}
+   467→
+   468→// ─── Compliance Score Gauge ────────────────────────────────────────────────────
+   469→
+   470→function ComplianceScoreGauge({ score }: { score: ComplianceScoreResult }) {
+   471→  // SVG circular gauge
+   472→  const radius = 70;
+   473→  const stroke = 10;
+   474→  const normalizedRadius = radius - stroke;
+   475→  const circumference = normalizedRadius * 2 * Math.PI;
+   476→  const strokeDashoffset = circumference - (score.score / 100) * circumference;
+   477→
+   478→  const gaugeColor =
+   479→    score.level === 'excellent'
+   480→      ? '#10b981'
+   481→      : score.level === 'good'
+   482→        ? '#0d9488'
+   483→        : score.level === 'fair'
+   484→          ? '#f59e0b'
+   485→          : score.level === 'poor'
+   486→            ? '#f97316'
+   487→            : '#ef4444';
+   488→
+   489→  return (
+   490→    <div className="flex flex-col items-center">
+   491→      <div className="relative">
+   492→        <svg height={radius * 2} width={radius * 2} className="-rotate-90">
+   493→          {/* Background circle */}
+   494→          <circle
+   495→            stroke="currentColor"
+   496→            className="text-muted/30"
+   497→            fill="transparent"
+   498→            strokeWidth={stroke}
+   499→            r={normalizedRadius}
+   500→            cx={radius}
+   501→            cy={radius}
+   502→          />
+   503→          {/* Progress circle */}
+   504→          <circle
+   505→            stroke={gaugeColor}
+   506→            fill="transparent"
+   507→            strokeWidth={stroke}
+   508→            strokeLinecap="round"
+   509→            strokeDasharray={`${circumference} ${circumference}`}
+   510→            strokeDashoffset={strokeDashoffset}
+   511→            r={normalizedRadius}
+   512→            cx={radius}
+   513→            cy={radius}
+   514→            style={{ transition: 'stroke-dashoffset 1s ease-in-out' }}
+   515→          />
+   516→        </svg>
+   517→        {/* Score text */}
+   518→        <div className="absolute inset-0 flex flex-col items-center justify-center">
+   519→          <span className={`text-3xl font-bold ${score.color}`}>{score.score}%</span>
+   520→          <span className="text-xs text-muted-foreground">Readiness</span>
+   521→        </div>
+   522→      </div>
+   523→      <div className="mt-3 text-center">
+   524→        <Badge
+   525→          className={`text-xs font-semibold border-0 ${
+   526→            score.level === 'excellent'
+   527→              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
+   528→              : score.level === 'good'
+   529→                ? 'bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300'
+   530→                : score.level === 'fair'
+   531→                  ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'
+   532→                  : score.level === 'poor'
+   533→                    ? 'bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300'
+   534→                    : 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300'
+   535→          }`}
+   536→        >
+   537→          {score.level.charAt(0).toUpperCase() + score.level.slice(1)}
+   538→        </Badge>
+   539→        <p className="text-xs text-muted-foreground mt-2 max-w-[260px] leading-relaxed">
+   540→          {score.explanation}
+   541→        </p>
+   542→      </div>
+   543→    </div>
+   544→  );
+   545→}
+   546→
+   547→// ─── Executive Insights ────────────────────────────────────────────────────────
+   548→
+   549→function ExecutiveInsightsPanel({ insights }: { insights: ExecutiveInsight[] }) {
+   550→  const severityStyles: Record<string, { bg: string; icon: React.ElementType }> = {
+   551→    high: { bg: 'bg-red-100 dark:bg-red-900/40', icon: AlertTriangle },
+   552→    medium: { bg: 'bg-amber-100 dark:bg-amber-900/40', icon: TrendingUp },
+   553→    low: { bg: 'bg-emerald-100 dark:bg-emerald-900/40', icon: CheckCircle2 },
+   554→    info: { bg: 'bg-teal-100 dark:bg-teal-900/40', icon: Info },
+   555→  };
+   556→
+   557→  const iconMap: Record<string, React.ElementType> = {
+   558→    AlertTriangle,
+   559→    ShieldAlert: Shield,
+   560→    Building2,
+   561→    Clock,
+   562→    ListChecks,
+   563→    Lightbulb,
+   564→    Activity,
+   565→    Gauge,
+   566→  };
+   567→
+   568→  return (
+   569→    <div className="space-y-3">
+   570→      {insights.map((insight, index) => {
+   571→        const style = severityStyles[insight.severity || 'info'] || severityStyles.info;
+   572→        const InsightIcon = iconMap[insight.icon] || Lightbulb;
+   573→
+   574→        return (
+   575→          <motion.div
+   576→            key={index}
+   577→            initial={{ opacity: 0, x: -10 }}
+   578→            animate={{ opacity: 1, x: 0 }}
+   579→            transition={{ duration: 0.3, delay: index * 0.08 }}
+   580→            className="flex items-start gap-3 p-3 rounded-lg border bg-card"
+   581→          >
+   582→            <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${style.bg}`}>
+   583→              <InsightIcon className={`h-4 w-4 ${
+   584→                insight.severity === 'high'
+   585→                  ? 'text-red-600 dark:text-red-400'
+   586→                  : insight.severity === 'medium'
+   587→                    ? 'text-amber-600 dark:text-amber-400'
+   588→                    : insight.severity === 'low'
+   589→                      ? 'text-emerald-600 dark:text-emerald-400'
+   590→                      : 'text-teal-600 dark:text-teal-400'
+   591→              }`} />
+   592→            </div>
+   593→            <div>
+   594→              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+   595→                {insight.label}
+   596→              </p>
+   597→              <p className="text-sm font-medium mt-0.5">{insight.value}</p>
+   598→            </div>
+   599→          </motion.div>
+   600→        );
+   601→      })}
+   602→    </div>
+   603→  );
+   604→}
+   605→
+   606→// ─── Main Dashboard Section ────────────────────────────────────────────────────
+   607→
+   608→interface DashboardSectionProps {
+   609→  data: DashboardData;
+   610→  dashboardFilter: DashboardFilter;
+   611→  onFilterChange: (filter: DashboardFilter) => void;
+   612→  onExportDashboard: () => void;
+   613→}
+   614→
+   615→export function DashboardSection({
+   616→  data,
+   617→  dashboardFilter,
+   618→  onFilterChange,
+   619→  onExportDashboard,
+   620→}: DashboardSectionProps) {
+   621→  const handleFilterClick = (type: DashboardFilter['type'], value: string) => {
+   622→    // Toggle: clicking same filter clears it
+   623→    if (dashboardFilter.type === type && dashboardFilter.value === value) {
+   624→      onFilterChange({ type: 'none', value: '' });
+   625→    } else {
+   626→      onFilterChange({ type, value });
+   627→    }
+   628→  };
+   629→
+   630→  return (
+   631→    <motion.section
+   632→      initial={{ opacity: 0, y: 20 }}
+   633→      animate={{ opacity: 1, y: 0 }}
+   634→      exit={{ opacity: 0, y: -10 }}
+   635→      transition={{ duration: 0.5 }}
+   636→      className="space-y-6"
+   637→    >
+   638→      {/* Dashboard Header */}
+   639→      <div className="flex items-center justify-between">
+   640→        <div className="flex items-center gap-2">
+   641→          <Gauge className="h-5 w-5 text-teal-600 dark:text-teal-400" />
+   642→          <h2 className="text-xl font-semibold">Executive Dashboard</h2>
+   643→        </div>
+   644→        <div className="flex items-center gap-2">
+   645→          {dashboardFilter.type !== 'none' && (
+   646→            <Button
+   647→              variant="ghost"
+   648→              size="sm"
+   649→              onClick={() => onFilterChange({ type: 'none', value: '' })}
+   650→              className="text-xs gap-1"
+   651→            >
+   652→              Clear filter
+   653→            </Button>
+   654→          )}
+   655→          <Button
+   656→            variant="outline"
+   657→            size="sm"
+   658→            onClick={onExportDashboard}
+   659→            className="gap-1.5"
+   660→          >
+   661→            <Download className="h-3.5 w-3.5" />
+   662→            Export Dashboard
+   663→          </Button>
+   664→        </div>
+   665→      </div>
+   666→
+   667→      {/* ── Section 1: Executive KPI Cards ──────────────────────────────── */}
+   668→      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+   669→        <KPICard
+   670→          label="Total Changes"
+   671→          value={data.totalChanges}
+   672→          icon={GitCompare}
+   673→          color="bg-teal-600"
+   674→          filterType="changeType"
+   675→          filterValue="all"
+   676→          isActive={dashboardFilter.type === 'changeType' && dashboardFilter.value === 'all'}
+   677→          onClick={handleFilterClick}
+   678→        />
+   679→        <KPICard
+   680→          label="Added Sections"
+   681→          value={data.addedSections}
+   682→          icon={Plus}
+   683→          color="bg-emerald-600"
+   684→          filterType="changeType"
+   685→          filterValue="Added"
+   686→          isActive={dashboardFilter.type === 'changeType' && dashboardFilter.value === 'Added'}
+   687→          onClick={handleFilterClick}
+   688→        />
+   689→        <KPICard
+   690→          label="Removed Sections"
+   691→          value={data.removedSections}
+   692→          icon={Minus}
+   693→          color="bg-red-600"
+   694→          filterType="changeType"
+   695→          filterValue="Removed"
+   696→          isActive={dashboardFilter.type === 'changeType' && dashboardFilter.value === 'Removed'}
+   697→          onClick={handleFilterClick}
+   698→        />
+   699→        <KPICard
+   700→          label="Modified Sections"
+   701→          value={data.modifiedSections}
+   702→          icon={RefreshCw}
+   703→          color="bg-amber-600"
+   704→          filterType="changeType"
+   705→          filterValue="Modified"
+   706→          isActive={dashboardFilter.type === 'changeType' && dashboardFilter.value === 'Modified'}
+   707→          onClick={handleFilterClick}
+   708→        />
+   709→        <KPICard
+   710→          label="Overall Risk"
+   711→          value={data.overallRisk}
+   712→          icon={data.overallRisk === 'High' ? AlertTriangle : data.overallRisk === 'Low' ? CheckCircle2 : TrendingUp}
+   713→          color={data.overallRisk === 'High' ? 'bg-red-600' : data.overallRisk === 'Low' ? 'bg-emerald-600' : 'bg-amber-600'}
+   714→          filterType="risk"
+   715→          filterValue={data.overallRisk}
+   716→          isActive={dashboardFilter.type === 'risk' && dashboardFilter.value === data.overallRisk}
+   717→          onClick={handleFilterClick}
+   718→        />
+   719→        <KPICard
+   720→          label="Departments"
+   721→          value={data.affectedDepartments.length}
+   722→          icon={Building2}
+   723→          color="bg-violet-600"
+   724→        />
+   725→        <KPICard
+   726→          label="Checklist Items"
+   727→          value={data.complianceChecklistCount}
+   728→          icon={ListChecks}
+   729→          color="bg-teal-700"
+   730→        />
+   731→      </div>
+   732→
+   733→      {/* ── Section 2-4: Charts Row ─────────────────────────────────────── */}
+   734→      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+   735→        {/* Risk Distribution */}
+   736→        <Card className="border shadow-sm">
+   737→          <CardContent className="p-5">
+   738→            <div className="flex items-center gap-2 mb-4">
+   739→              <Shield className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+   740→              <h3 className="font-semibold text-sm">Risk Distribution</h3>
+   741→            </div>
+   742→            <RiskDistributionChart
+   743→              data={data.riskDistribution}
+   744→              activeRisk={dashboardFilter.type === 'risk' ? dashboardFilter.value : undefined}
+   745→              onRiskClick={(risk) => handleFilterClick('risk', risk)}
+   746→            />
+   747→          </CardContent>
+   748→        </Card>
+   749→
+   750→        {/* Department Impact */}
+   751→        <Card className="border shadow-sm">
+   752→          <CardContent className="p-5">
+   753→            <div className="flex items-center gap-2 mb-4">
+   754→              <Building2 className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+   755→              <h3 className="font-semibold text-sm">Department Impact</h3>
+   756→            </div>
+   757→            <DepartmentImpactChart
+   758→              data={data.departmentImpacts}
+   759→              activeDepartment={dashboardFilter.type === 'department' ? dashboardFilter.value : undefined}
+   760→              onDepartmentClick={(dept) => handleFilterClick('department', dept)}
+   761→            />
+   762→          </CardContent>
+   763→        </Card>
+   764→
+   765→        {/* Change Categories */}
+   766→        <Card className="border shadow-sm">
+   767→          <CardContent className="p-5">
+   768→            <div className="flex items-center gap-2 mb-4">
+   769→              <Layers className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+   770→              <h3 className="font-semibold text-sm">Change Categories</h3>
+   771→            </div>
+   772→            <ChangeCategoriesChart
+   773→              data={data.changeCategories}
+   774→              activeCategory={dashboardFilter.type === 'category' ? dashboardFilter.value : undefined}
+   775→              onCategoryClick={(category) => handleFilterClick('category', category)}
+   776→            />
+   777→          </CardContent>
+   778→        </Card>
+   779→      </div>
+   780→
+   781→      {/* ── Section 5-7: Score, Urgency, Insights Row ──────────────────── */}
+   782→      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+   783→        {/* Compliance Score */}
+   784→        <Card className="border shadow-sm">
+   785→          <CardContent className="p-5 flex flex-col items-center">
+   786→            <div className="flex items-center gap-2 mb-4 self-start">
+   787→              <Gauge className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+   788→              <h3 className="font-semibold text-sm">Compliance Score</h3>
+   789→            </div>
+   790→            <ComplianceScoreGauge score={data.complianceScore} />
+   791→          </CardContent>
+   792→        </Card>
+   793→
+   794→        {/* Urgency Timeline */}
+   795→        <Card className="border shadow-sm">
+   796→          <CardContent className="p-5">
+   797→            <div className="flex items-center gap-2 mb-4">
+   798→              <Clock className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+   799→              <h3 className="font-semibold text-sm">Urgency Timeline</h3>
+   800→            </div>
+   801→            <UrgencyTimelineChart
+   802→              data={data.urgencyDistribution}
+   803→              activeUrgency={dashboardFilter.type === 'urgency' ? dashboardFilter.value : undefined}
+   804→              onUrgencyClick={(urgency) => handleFilterClick('urgency', urgency)}
+   805→            />
+   806→          </CardContent>
+   807→        </Card>
+   808→
+   809→        {/* Executive Insights */}
+   810→        <Card className="border shadow-sm">
+   811→          <CardContent className="p-5">
+   812→            <div className="flex items-center gap-2 mb-4">
+   813→              <Lightbulb className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+   814→              <h3 className="font-semibold text-sm">Executive Insights</h3>
+   815→            </div>
+   816→            <ExecutiveInsightsPanel insights={data.executiveInsights} />
+   817→          </CardContent>
+   818→        </Card>
+   819→      </div>
+   820→
+   821→      {/* Active Filter Indicator */}
+   822→      {dashboardFilter.type !== 'none' && (
+   823→        <motion.div
+   824→          initial={{ opacity: 0, y: 5 }}
+   825→          animate={{ opacity: 1, y: 0 }}
+   826→          className="flex items-center gap-2 p-3 rounded-lg border border-teal-200 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/20"
+   827→        >
+   828→          <Activity className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+   829→          <span className="text-sm text-teal-700 dark:text-teal-300">
+   830→            Filtered by <strong>{dashboardFilter.type}</strong>: {dashboardFilter.value}
+   831→          </span>
+   832→          <button
+   833→            onClick={() => onFilterChange({ type: 'none', value: '' })}
+   834→            className="ml-auto text-xs text-teal-600 dark:text-teal-400 hover:underline"
+   835→          >
+   836→            Clear
+   837→          </button>
+   838→        </motion.div>
+   839→      )}
+   840→    </motion.section>
+   841→  );
+   842→}
+   843→

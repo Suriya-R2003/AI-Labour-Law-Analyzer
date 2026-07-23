@@ -1,0 +1,869 @@
+  1631→                      </Button>
+  1632→                    </div>
+  1633→                  </TooltipTrigger>
+  1634→                  <TooltipContent>
+  1635→                    {isLoading || isComparing
+  1636→                      ? 'Processing your documents...'
+  1637→                      : bothUploaded
+  1638→                        ? 'Click to extract and compare documents'
+  1639→                        : 'Upload both PDF documents to enable analysis'}
+  1640→                  </TooltipContent>
+  1641→                </Tooltip>
+  1642→              </TooltipProvider>
+  1643→
+  1644→              {(hasResults || hasComparison) && (
+  1645→                <Button
+  1646→                  variant="outline"
+  1647→                  size="lg"
+  1648→                  onClick={handleReset}
+  1649→                  className="gap-2"
+  1650→                >
+  1651→                  <Upload className="h-4 w-4" />
+  1652→                  New Analysis
+  1653→                </Button>
+  1654→              )}
+  1655→
+  1656→              {!bothUploaded && !isLoading && !hasResults && (
+  1657→                <p className="text-sm text-muted-foreground">
+  1658→                  Upload both documents to enable the Analyze button.
+  1659→                </p>
+  1660→              )}
+  1661→            </motion.div>
+  1662→          </section>
+  1663→
+  1664→          {/* ── Loading Indicator ───────────────────────────────────────── */}
+  1665→          <AnimatePresence>
+  1666→            {isLoading && (
+  1667→              <section className="px-6 sm:px-12 py-4">
+  1668→                <LoadingIndicator currentStep={loadingStep} />
+  1669→              </section>
+  1670→            )}
+  1671→          </AnimatePresence>
+  1672→
+  1673→          {/* ── Comparison Loading Indicator ─────────────────────────────── */}
+  1674→          <AnimatePresence>
+  1675→            {isComparing && (
+  1676→              <motion.section
+  1677→                initial={{ opacity: 0, y: 10 }}
+  1678→                animate={{ opacity: 1, y: 0 }}
+  1679→                exit={{ opacity: 0, y: -10 }}
+  1680→                className="px-6 sm:px-12 py-4"
+  1681→              >
+  1682→                <div className="rounded-xl border bg-card p-6 shadow-sm">
+  1683→                  <div className="flex items-center gap-3">
+  1684→                    <Loader2 className="h-5 w-5 animate-spin text-teal-600 dark:text-teal-400" />
+  1685→                    <div>
+  1686→                      <h3 className="font-semibold">Comparing Documents</h3>
+  1687→                      <p className="text-sm text-muted-foreground">
+  1688→                        Detecting additions, removals, and modifications between documents...
+  1689→                      </p>
+  1690→                    </div>
+  1691→                  </div>
+  1692→                </div>
+  1693→              </motion.section>
+  1694→            )}
+  1695→          </AnimatePresence>
+  1696→
+  1697→          {/* ── Extraction Results ──────────────────────────────────────── */}
+  1698→          <AnimatePresence>
+  1699→            {hasResults && !isLoading && (
+  1700→              <motion.section
+  1701→                initial={{ opacity: 0, y: 20 }}
+  1702→                animate={{ opacity: 1, y: 0 }}
+  1703→                exit={{ opacity: 0, y: -10 }}
+  1704→                transition={{ duration: 0.5 }}
+  1705→                className="px-6 sm:px-12 py-4"
+  1706→              >
+  1707→                <div className="flex items-center gap-2 mb-6">
+  1708→                  <FileSearch className="h-5 w-5 text-teal-600 dark:text-teal-400" />
+  1709→                  <h2 className="text-xl font-semibold">Extraction Results</h2>
+  1710→                </div>
+  1711→
+  1712→                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+  1713→                  {/* Old document results */}
+  1714→                  {hasOldResult && uploadResult.old_document && (
+  1715→                    <ExtractionResultCard
+  1716→                      title="Old Labour Law"
+  1717→                      doc={uploadResult.old_document}
+  1718→                      defaultOpen={!hasComparison}
+  1719→                    />
+  1720→                  )}
+  1721→
+  1722→                  {/* New document results */}
+  1723→                  {hasNewResult && uploadResult.new_document && (
+  1724→                    <ExtractionResultCard
+  1725→                      title="New Labour Law"
+  1726→                      doc={uploadResult.new_document}
+  1727→                      defaultOpen={!hasComparison}
+  1728→                    />
+  1729→                  )}
+  1730→                </div>
+  1731→
+  1732→                {/* Extraction success message */}
+  1733→                {uploadResult.success && !hasComparison && !isComparing && (
+  1734→                  <motion.div
+  1735→                    initial={{ opacity: 0 }}
+  1736→                    animate={{ opacity: 1 }}
+  1737→                    transition={{ delay: 0.3 }}
+  1738→                    className="mt-6 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/30 px-4 py-3"
+  1739→                  >
+  1740→                    <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+  1741→                    <div>
+  1742→                      <p className="font-semibold text-emerald-700 dark:text-emerald-300">
+  1743→                        Text Extraction Complete
+  1744→                      </p>
+  1745→                      <p className="text-sm text-emerald-600 dark:text-emerald-400">
+  1746→                        Both documents have been successfully processed. Comparison and AI analysis are running...
+  1747→                      </p>
+  1748→                    </div>
+  1749→                  </motion.div>
+  1750→                )}
+  1751→              </motion.section>
+  1752→            )}
+  1753→          </AnimatePresence>
+  1754→
+  1755→          {/* ── Comparison Error ─────────────────────────────────────────── */}
+  1756→          <AnimatePresence>
+  1757→            {compareError && !isComparing && (
+  1758→              <motion.section
+  1759→                initial={{ opacity: 0, y: 10 }}
+  1760→                animate={{ opacity: 1, y: 0 }}
+  1761→                exit={{ opacity: 0, y: -10 }}
+  1762→                className="px-6 sm:px-12 py-4"
+  1763→              >
+  1764→                <div className="flex items-start gap-3 rounded-lg border border-destructive/50 bg-destructive/5 p-4">
+  1765→                  <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
+  1766→                  <div>
+  1767→                    <p className="font-semibold text-destructive">Comparison Failed</p>
+  1768→                    <p className="text-sm text-muted-foreground mt-1">{compareError}</p>
+  1769→                  </div>
+  1770→                </div>
+  1771→              </motion.section>
+  1772→            )}
+  1773→          </AnimatePresence>
+  1774→
+  1775→          {/* ── Comparison Results ───────────────────────────────────────── */}
+  1776→          <AnimatePresence>
+  1777→            {hasComparison && !isComparing && compareResult?.summary && (
+  1778→              <motion.section
+  1779→                initial={{ opacity: 0, y: 20 }}
+  1780→                animate={{ opacity: 1, y: 0 }}
+  1781→                exit={{ opacity: 0, y: -10 }}
+  1782→                transition={{ duration: 0.5 }}
+  1783→                className="px-6 sm:px-12 py-6"
+  1784→              >
+  1785→                {/* Section header */}
+  1786→                <div className="flex items-center justify-between mb-6">
+  1787→                  <div className="flex items-center gap-2">
+  1788→                    <GitCompare className="h-5 w-5 text-teal-600 dark:text-teal-400" />
+  1789→                    <h2 className="text-xl font-semibold">Comparison Results</h2>
+  1790→                  </div>
+  1791→                  <Button
+  1792→                    variant="outline"
+  1793→                    size="sm"
+  1794→                    onClick={handleExportJSON}
+  1795→                    className="gap-2"
+  1796→                  >
+  1797→                    <Download className="h-4 w-4" />
+  1798→                    Export JSON
+  1799→                  </Button>
+  1800→                </div>
+  1801→
+  1802→                {/* Summary stats */}
+  1803→                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
+  1804→                  <SummaryStatCard
+  1805→                    count={compareResult.summary.added}
+  1806→                    label="Added Sections"
+  1807→                    config={CHANGE_TYPE_CONFIG.Added}
+  1808→                  />
+  1809→                  <SummaryStatCard
+  1810→                    count={compareResult.summary.removed}
+  1811→                    label="Removed Sections"
+  1812→                    config={CHANGE_TYPE_CONFIG.Removed}
+  1813→                  />
+  1814→                  <SummaryStatCard
+  1815→                    count={compareResult.summary.modified}
+  1816→                    label="Modified Sections"
+  1817→                    config={CHANGE_TYPE_CONFIG.Modified}
+  1818→                  />
+  1819→                  <SummaryStatCard
+  1820→                    count={compareResult.summary.unchanged}
+  1821→                    label="Unchanged Sections"
+  1822→                    config={CHANGE_TYPE_CONFIG.Unchanged}
+  1823→                  />
+  1824→                </div>
+  1825→
+  1826→                {/* Search & Filter bar */}
+  1827→                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 mb-6">
+  1828→                  {/* Search input */}
+  1829→                  <div className="relative flex-1">
+  1830→                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+  1831→                    <Input
+  1832→                      type="text"
+  1833→                      placeholder="Search sections... (e.g. Minimum Wage, Overtime, Leave, PF, ESI)"
+  1834→                      value={searchQuery}
+  1835→                      onChange={(e) => setSearchQuery(e.target.value)}
+  1836→                      className="pl-9 pr-4"
+  1837→                    />
+  1838→                    {searchQuery && (
+  1839→                      <button
+  1840→                        onClick={() => setSearchQuery('')}
+  1841→                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+  1842→                      >
+  1843→                        <XCircle className="h-4 w-4" />
+  1844→                      </button>
+  1845→                    )}
+  1846→                  </div>
+  1847→
+  1848→                  {/* Filter buttons */}
+  1849→                  <div className="flex items-center gap-1.5">
+  1850→                    <Filter className="h-4 w-4 text-muted-foreground shrink-0" />
+  1851→                    {filterOptions.map((opt) => (
+  1852→                      <Button
+  1853→                        key={opt.key}
+  1854→                        variant={activeFilter === opt.key ? 'default' : 'outline'}
+  1855→                        size="sm"
+  1856→                        onClick={() => setActiveFilter(opt.key)}
+  1857→                        className={`gap-1 text-xs ${
+  1858→                          activeFilter === opt.key
+  1859→                            ? 'bg-teal-600 hover:bg-teal-700 text-white'
+  1860→                            : ''
+  1861→                        }`}
+  1862→                      >
+  1863→                        {opt.label}
+  1864→                        <Badge
+  1865→                          variant="secondary"
+  1866→                          className="ml-1 h-5 min-w-[20px] flex items-center justify-center text-[10px] px-1"
+  1867→                        >
+  1868→                          {opt.count}
+  1869→                        </Badge>
+  1870→                      </Button>
+  1871→                    ))}
+  1872→                  </div>
+  1873→                </div>
+  1874→
+  1875→                {/* Changes list */}
+  1876→                {filteredChanges.length > 0 ? (
+  1877→                  <div className="space-y-3 max-h-[800px] overflow-y-auto pr-1">
+  1878→                    {filteredChanges.map((change, index) => (
+  1879→                      <motion.div
+  1880→                        key={`${change.section}-${change.type}-${index}`}
+  1881→                        initial={{ opacity: 0, y: 10 }}
+  1882→                        animate={{ opacity: 1, y: 0 }}
+  1883→                        transition={{ duration: 0.2, delay: Math.min(index * 0.03, 0.5) }}
+  1884→                      >
+  1885→                        <ChangeCard
+  1886→                          change={change}
+  1887→                          defaultOpen={change.type === 'Modified' || change.type === 'Added' || change.type === 'Removed'}
+  1888→                        />
+  1889→                      </motion.div>
+  1890→                    ))}
+  1891→                  </div>
+  1892→                ) : (
+  1893→                  <div className="text-center py-12">
+  1894→                    <FileSearch className="h-12 w-12 text-muted-foreground/30 mx-auto mb-4" />
+  1895→                    <p className="text-lg font-medium text-muted-foreground">No changes found</p>
+  1896→                    <p className="text-sm text-muted-foreground mt-1">
+  1897→                      {searchQuery
+  1898→                        ? 'Try a different search term or adjust the filters.'
+  1899→                        : 'The documents appear to be identical, or no changes match the current filter.'}
+  1900→                    </p>
+  1901→                  </div>
+  1902→                )}
+  1903→              </motion.section>
+  1904→            )}
+  1905→          </AnimatePresence>
+  1906→
+  1907→          {/* ── AI Analysis Loading ────────────────────────────────────── */}
+  1908→          <AnimatePresence>
+  1909→            {isAnalyzing && (
+  1910→              <motion.section
+  1911→                initial={{ opacity: 0, y: 10 }}
+  1912→                animate={{ opacity: 1, y: 0 }}
+  1913→                exit={{ opacity: 0, y: -10 }}
+  1914→                className="px-6 sm:px-12 py-6"
+  1915→              >
+  1916→                <div className="rounded-xl border bg-card p-6 shadow-sm">
+  1917→                  <div className="flex items-center gap-3 mb-5">
+  1918→                    <Brain className="h-5 w-5 text-teal-600 dark:text-teal-400" />
+  1919→                    <h3 className="font-semibold text-lg">AI Compliance Analysis</h3>
+  1920→                  </div>
+  1921→                  <div className="space-y-3">
+  1922→                    {AI_LOADING_STEPS.map((step, index) => {
+  1923→                      const currentIndex = AI_LOADING_STEPS.findIndex((s) => s.key === aiLoadingStep);
+  1924→                      const isCompleted = index < currentIndex;
+  1925→                      const isCurrent = index === currentIndex;
+  1926→                      const isPending = index > currentIndex;
+  1927→                      const isLastStep = step.key === 'completed';
+  1928→                      const StepIcon = step.icon;
+  1929→
+  1930→                      return (
+  1931→                        <div
+  1932→                          key={step.key}
+  1933→                          className={`flex items-center gap-3 transition-all duration-300 ${
+  1934→                            isPending ? 'opacity-40' : 'opacity-100'
+  1935→                          }`}
+  1936→                        >
+  1937→                          <div
+  1938→                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors ${
+  1939→                              isCompleted
+  1940→                                ? 'bg-emerald-100 dark:bg-emerald-900/40'
+  1941→                                : isCurrent
+  1942→                                  ? 'bg-teal-100 dark:bg-teal-900/40'
+  1943→                                  : 'bg-muted'
+  1944→                            }`}
+  1945→                          >
+  1946→                            {isCompleted ? (
+  1947→                              <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+  1948→                            ) : isCurrent && isLastStep ? (
+  1949→                              <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+  1950→                            ) : isCurrent ? (
+  1951→                              <Loader2 className="h-4 w-4 animate-spin text-teal-600 dark:text-teal-400" />
+  1952→                            ) : (
+  1953→                              <StepIcon className="h-3.5 w-3.5 text-muted-foreground" />
+  1954→                            )}
+  1955→                          </div>
+  1956→                          <span
+  1957→                            className={`text-sm ${
+  1958→                              isCurrent
+  1959→                                ? 'font-semibold text-foreground'
+  1960→                                : isCompleted
+  1961→                                  ? 'text-emerald-600 dark:text-emerald-400'
+  1962→                                  : 'text-muted-foreground'
+  1963→                            }`}
+  1964→                          >
+  1965→                            {step.label}
+  1966→                          </span>
+  1967→                        </div>
+  1968→                      );
+  1969→                    })}
+  1970→                  </div>
+  1971→                </div>
+  1972→              </motion.section>
+  1973→            )}
+  1974→          </AnimatePresence>
+  1975→
+  1976→          {/* ── AI Analysis Error ─────────────────────────────────────── */}
+  1977→          <AnimatePresence>
+  1978→            {analyzeError && !isAnalyzing && (
+  1979→              <motion.section
+  1980→                initial={{ opacity: 0, y: 10 }}
+  1981→                animate={{ opacity: 1, y: 0 }}
+  1982→                exit={{ opacity: 0, y: -10 }}
+  1983→                className="px-6 sm:px-12 py-4"
+  1984→              >
+  1985→                <div className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30 p-4">
+  1986→                  <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+  1987→                  <div>
+  1988→                    <p className="font-semibold text-amber-700 dark:text-amber-300">AI Analysis Unavailable</p>
+  1989→                    <p className="text-sm text-amber-600 dark:text-amber-400 mt-1">{analyzeError}</p>
+  1990→                  </div>
+  1991→                </div>
+  1992→              </motion.section>
+  1993→            )}
+  1994→          </AnimatePresence>
+  1995→
+  1996→          {/* ── Executive Dashboard ───────────────────────────────────────── */}
+  1997→          <AnimatePresence>
+  1998→            {hasAIAnalysis && !isAnalyzing && analyzeResult?.success && dashboardData && (
+  1999→              <motion.section
+  2000→                initial={{ opacity: 0, y: 20 }}
+  2001→                animate={{ opacity: 1, y: 0 }}
+  2002→                exit={{ opacity: 0, y: -10 }}
+  2003→                transition={{ duration: 0.5 }}
+  2004→                className="px-6 sm:px-12 py-6"
+  2005→              >
+  2006→                <DashboardSection
+  2007→                  data={dashboardData}
+  2008→                  dashboardFilter={dashboardFilter}
+  2009→                  onFilterChange={setDashboardFilter}
+  2010→                  onExportDashboard={handleExportDashboard}
+  2011→                />
+  2012→              </motion.section>
+  2013→            )}
+  2014→          </AnimatePresence>
+  2015→
+  2016→          {/* ── Generate Report ────────────────────────────────────────────── */}
+  2017→          {hasAIAnalysis && !isAnalyzing && analyzeResult?.success && (
+  2018→            <motion.section
+  2019→              initial={{ opacity: 0, y: 20 }}
+  2020→              animate={{ opacity: 1, y: 0 }}
+  2021→              transition={{ duration: 0.5 }}
+  2022→              className="px-6 sm:px-12 py-6"
+  2023→            >
+  2024→              <div className="flex items-center gap-2 mb-6">
+  2025→                <FileOutput className="h-5 w-5 text-teal-600 dark:text-teal-400" />
+  2026→                <h2 className="text-xl font-semibold">Generate Compliance Report</h2>
+  2027→              </div>
+  2028→
+  2029→              <Card className="border shadow-sm">
+  2030→                <CardContent className="p-6">
+  2031→                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+  2032→                    {/* Company Name */}
+  2033→                    <div>
+  2034→                      <label className="text-sm font-medium text-muted-foreground mb-2 block">
+  2035→                        Company Name
+  2036→                      </label>
+  2037→                      <Input
+  2038→                        type="text"
+  2039→                        value={reportCompanyName}
+  2040→                        onChange={(e) => setReportCompanyName(e.target.value)}
+  2041→                        placeholder="Enter company name"
+  2042→                        className="w-full"
+  2043→                      />
+  2044→                    </div>
+  2045→
+  2046→                    {/* Format Selection */}
+  2047→                    <div>
+  2048→                      <label className="text-sm font-medium text-muted-foreground mb-2 block">
+  2049→                        Report Format
+  2050→                      </label>
+  2051→                      <div className="flex gap-2">
+  2052→                        {[
+  2053→                          { value: 'pdf', label: 'PDF', icon: FileText },
+  2054→                          { value: 'docx', label: 'DOCX', icon: FileDown },
+  2055→                          { value: 'both', label: 'Both', icon: FileOutput },
+  2056→                        ].map((opt) => (
+  2057→                          <Button
+  2058→                            key={opt.value}
+  2059→                            variant={reportFormat === opt.value ? 'default' : 'outline'}
+  2060→                            size="sm"
+  2061→                            onClick={() => setReportFormat(opt.value as 'pdf' | 'docx' | 'both')}
+  2062→                            className={`gap-1.5 ${
+  2063→                              reportFormat === opt.value
+  2064→                                ? 'bg-teal-600 hover:bg-teal-700 text-white'
+  2065→                                : ''
+  2066→                            }`}
+  2067→                          >
+  2068→                            <opt.icon className="h-3.5 w-3.5" />
+  2069→                            {opt.label}
+  2070→                          </Button>
+  2071→                        ))}
+  2072→                      </div>
+  2073→                    </div>
+  2074→
+  2075→                    {/* Generate Button */}
+  2076→                    <div className="flex flex-col justify-end">
+  2077→                      <Button
+  2078→                        size="lg"
+  2079→                        disabled={isGeneratingReport || !compareResult || !analyzeResult}
+  2080→                        onClick={handleGenerateReport}
+  2081→                        className="gap-2 bg-teal-600 hover:bg-teal-700 text-white disabled:opacity-50 w-full"
+  2082→                      >
+  2083→                        {isGeneratingReport ? (
+  2084→                          <>
+  2085→                            <Loader2 className="h-5 w-5 animate-spin" />
+  2086→                            Generating...
+  2087→                          </>
+  2088→                        ) : (
+  2089→                          <>
+  2090→                            <FileOutput className="h-5 w-5" />
+  2091→                            Generate Report
+  2092→                          </>
+  2093→                        )}
+  2094→                      </Button>
+  2095→                    </div>
+  2096→                  </div>
+  2097→
+  2098→                  {/* Report generation progress */}
+  2099→                  {isGeneratingReport && (
+  2100→                    <motion.div
+  2101→                      initial={{ opacity: 0, height: 0 }}
+  2102→                      animate={{ opacity: 1, height: 'auto' }}
+  2103→                      className="mt-4"
+  2104→                    >
+  2105→                      <div className="flex items-center gap-3 p-3 rounded-lg bg-teal-50 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800">
+  2106→                        <Loader2 className="h-5 w-5 animate-spin text-teal-600 dark:text-teal-400" />
+  2107→                        <div>
+  2108→                          <p className="text-sm font-medium text-teal-700 dark:text-teal-300">
+  2109→                            Generating compliance report...
+  2110→                          </p>
+  2111→                          <p className="text-xs text-teal-600 dark:text-teal-400">
+  2112→                            Rendering charts, building document, and preparing download. This may take a moment.
+  2113→                          </p>
+  2114→                        </div>
+  2115→                      </div>
+  2116→                    </motion.div>
+  2117→                  )}
+  2118→
+  2119→                  {/* Report generation error */}
+  2120→                  {reportError && !isGeneratingReport && (
+  2121→                    <motion.div
+  2122→                      initial={{ opacity: 0, height: 0 }}
+  2123→                      animate={{ opacity: 1, height: 'auto' }}
+  2124→                      className="mt-4"
+  2125→                    >
+  2126→                      <div className="flex items-start gap-3 rounded-lg border border-destructive/50 bg-destructive/5 p-4">
+  2127→                        <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
+  2128→                        <div>
+  2129→                          <p className="font-semibold text-destructive">Report Generation Failed</p>
+  2130→                          <p className="text-sm text-muted-foreground mt-1">{reportError}</p>
+  2131→                        </div>
+  2132→                      </div>
+  2133→                    </motion.div>
+  2134→                  )}
+  2135→                </CardContent>
+  2136→              </Card>
+  2137→            </motion.section>
+  2138→          )}
+  2139→
+  2140→          {/* ── Report History ──────────────────────────────────────────────── */}
+  2141→          {hasAIAnalysis && !isAnalyzing && analyzeResult?.success && (
+  2142→            <motion.section
+  2143→              initial={{ opacity: 0, y: 20 }}
+  2144→              animate={{ opacity: 1, y: 0 }}
+  2145→              transition={{ duration: 0.5, delay: 0.1 }}
+  2146→              className="px-6 sm:px-12 py-2"
+  2147→            >
+  2148→              <div className="flex items-center justify-between mb-4">
+  2149→                <div className="flex items-center gap-2">
+  2150→                  <History className="h-5 w-5 text-teal-600 dark:text-teal-400" />
+  2151→                  <h2 className="text-lg font-semibold">Report History</h2>
+  2152→                </div>
+  2153→                <Button
+  2154→                  variant="ghost"
+  2155→                  size="sm"
+  2156→                  onClick={loadReportHistory}
+  2157→                  disabled={isLoadingHistory}
+  2158→                  className="gap-1.5"
+  2159→                >
+  2160→                  <RefreshCw className={`h-3.5 w-3.5 ${isLoadingHistory ? 'animate-spin' : ''}`} />
+  2161→                  Refresh
+  2162→                </Button>
+  2163→              </div>
+  2164→
+  2165→              {reportHistory.length > 0 ? (
+  2166→                <div className="space-y-2 max-h-64 overflow-y-auto">
+  2167→                  {reportHistory.map((report) => (
+  2168→                    <div
+  2169→                      key={report.filename}
+  2170→                      className="flex items-center justify-between p-3 rounded-lg border bg-card hover:bg-muted/30 transition-colors"
+  2171→                    >
+  2172→                      <div className="flex items-center gap-3 min-w-0">
+  2173→                        <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+  2174→                          report.format === 'pdf'
+  2175→                            ? 'bg-red-100 dark:bg-red-900/40'
+  2176→                            : 'bg-blue-100 dark:bg-blue-900/40'
+  2177→                        }`}>
+  2178→                          {report.format === 'pdf' ? (
+  2179→                            <FileText className="h-4 w-4 text-red-600 dark:text-red-400" />
+  2180→                          ) : (
+  2181→                            <FileDown className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+  2182→                          )}
+  2183→                        </div>
+  2184→                        <div className="min-w-0">
+  2185→                          <p className="text-sm font-medium truncate">{report.filename}</p>
+  2186→                          <p className="text-xs text-muted-foreground">
+  2187→                            {new Date(report.created_at).toLocaleDateString('en-US', {
+  2188→                              year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+  2189→                            })}
+  2190→                            {' \u00b7 '}
+  2191→                            {formatFileSize(report.size)}
+  2192→                            {' \u00b7 '}
+  2193→                            <Badge variant="outline" className="text-[10px] px-1 py-0 ml-1">
+  2194→                              {report.format.toUpperCase()}
+  2195→                            </Badge>
+  2196→                          </p>
+  2197→                        </div>
+  2198→                      </div>
+  2199→                      <div className="flex items-center gap-1.5 shrink-0 ml-2">
+  2200→                        <TooltipProvider>
+  2201→                          <Tooltip>
+  2202→                            <TooltipTrigger asChild>
+  2203→                              <Button
+  2204→                                variant="ghost"
+  2205→                                size="sm"
+  2206→                                onClick={() => handleDownloadReport(report.filename)}
+  2207→                                className="h-8 w-8 p-0"
+  2208→                              >
+  2209→                                <Download className="h-4 w-4" />
+  2210→                              </Button>
+  2211→                            </TooltipTrigger>
+  2212→                            <TooltipContent>Download</TooltipContent>
+  2213→                          </Tooltip>
+  2214→                        </TooltipProvider>
+  2215→                        <TooltipProvider>
+  2216→                          <Tooltip>
+  2217→                            <TooltipTrigger asChild>
+  2218→                              <Button
+  2219→                                variant="ghost"
+  2220→                                size="sm"
+  2221→                                onClick={() => handleDeleteReport(report.filename)}
+  2222→                                className="h-8 w-8 p-0 text-destructive hover:text-destructive"
+  2223→                              >
+  2224→                                <Trash2 className="h-4 w-4" />
+  2225→                              </Button>
+  2226→                            </TooltipTrigger>
+  2227→                            <TooltipContent>Delete</TooltipContent>
+  2228→                          </Tooltip>
+  2229→                        </TooltipProvider>
+  2230→                      </div>
+  2231→                    </div>
+  2232→                  ))}
+  2233→                </div>
+  2234→              ) : (
+  2235→                <div className="text-center py-6 rounded-lg border border-dashed">
+  2236→                  <History className="h-8 w-8 text-muted-foreground/30 mx-auto mb-2" />
+  2237→                  <p className="text-sm text-muted-foreground">No reports generated yet.</p>
+  2238→                  <p className="text-xs text-muted-foreground mt-1">
+  2239→                    Generate your first compliance report above.
+  2240→                  </p>
+  2241→                </div>
+  2242→              )}
+  2243→            </motion.section>
+  2244→          )}
+  2245→
+  2246→          {/* ── AI Compliance Analysis Results ────────────────────────── */}
+  2247→          <AnimatePresence>
+  2248→            {hasAIAnalysis && !isAnalyzing && analyzeResult?.success && (
+  2249→              <motion.section
+  2250→                initial={{ opacity: 0, y: 20 }}
+  2251→                animate={{ opacity: 1, y: 0 }}
+  2252→                exit={{ opacity: 0, y: -10 }}
+  2253→                transition={{ duration: 0.5 }}
+  2254→                className="px-6 sm:px-12 py-6"
+  2255→              >
+  2256→                {/* Section header */}
+  2257→                <div className="flex items-center gap-2 mb-6">
+  2258→                  <Brain className="h-5 w-5 text-teal-600 dark:text-teal-400" />
+  2259→                  <h2 className="text-xl font-semibold">Detailed AI Analysis</h2>
+  2260→                </div>
+  2261→
+  2262→                {/* Executive Summary Card */}
+  2263→                <Card className="border shadow-sm mb-6">
+  2264→                  <CardContent className="p-6">
+  2265→                    <div className="flex items-start gap-4">
+  2266→                      <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${
+  2267→                        RISK_CONFIG[analyzeResult.overall_risk || 'Medium']?.bg || RISK_CONFIG.Medium.bg
+  2268→                      }`}>
+  2269→                        {(() => {
+  2270→                          const RiskIcon = RISK_CONFIG[analyzeResult.overall_risk || 'Medium']?.icon || AlertTriangle;
+  2271→                          return <RiskIcon className={`h-6 w-6 ${RISK_CONFIG[analyzeResult.overall_risk || 'Medium']?.text || ''}`} />;
+  2272→                        })()}
+  2273→                      </div>
+  2274→                      <div className="flex-1">
+  2275→                        <div className="flex items-center gap-3 mb-2">
+  2276→                          <h3 className="text-lg font-semibold">Executive Summary</h3>
+  2277→                          <Badge className={`${RISK_CONFIG[analyzeResult.overall_risk || 'Medium']?.bg || ''} ${RISK_CONFIG[analyzeResult.overall_risk || 'Medium']?.text || ''} border-0 font-semibold`}>
+  2278→                            {analyzeResult.overall_risk || 'Medium'} Risk
+  2279→                          </Badge>
+  2280→                        </div>
+  2281→                        <p className="text-sm text-muted-foreground leading-relaxed">
+  2282→                          {analyzeResult.overall_summary}
+  2283→                        </p>
+  2284→                      </div>
+  2285→                    </div>
+  2286→                  </CardContent>
+  2287→                </Card>
+  2288→
+  2289→                {/* Affected Departments & Compliance Checklist */}
+  2290→                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+  2291→                  {/* Affected Departments */}
+  2292→                  <Card className="border shadow-sm">
+  2293→                    <CardContent className="p-6">
+  2294→                      <div className="flex items-center gap-2 mb-4">
+  2295→                        <Building2 className="h-5 w-5 text-teal-600 dark:text-teal-400" />
+  2296→                        <h3 className="font-semibold">Affected Departments</h3>
+  2297→                      </div>
+  2298→                      <div className="flex flex-wrap gap-2">
+  2299→                        {(analyzeResult.affected_departments || []).map((dept) => (
+  2300→                          <button
+  2301→                            key={dept}
+  2302→                            onClick={() => {
+  2303→                              if (dashboardFilter.type === 'department' && dashboardFilter.value === dept) {
+  2304→                                setDashboardFilter({ type: 'none', value: '' });
+  2305→                              } else {
+  2306→                                setDashboardFilter({ type: 'department', value: dept });
+  2307→                              }
+  2308→                            }}
+  2309→                            className={`inline-flex items-center rounded-full px-3 py-1 text-sm transition-all ${
+  2310→                              dashboardFilter.type === 'department' && dashboardFilter.value === dept
+  2311→                                ? 'bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300 ring-2 ring-teal-500'
+  2312→                                : 'bg-secondary text-secondary-foreground hover:bg-teal-100 hover:text-teal-700 dark:hover:bg-teal-900/40 dark:hover:text-teal-300'
+  2313→                            }`}
+  2314→                          >
+  2315→                            {dept}
+  2316→                          </button>
+  2317→                        ))}
+  2318→                        {(!analyzeResult.affected_departments || analyzeResult.affected_departments.length === 0) && (
+  2319→                          <p className="text-sm text-muted-foreground">No specific departments identified.</p>
+  2320→                        )}
+  2321→                      </div>
+  2322→                    </CardContent>
+  2323→                  </Card>
+  2324→
+  2325→                  {/* Compliance Checklist */}
+  2326→                  <Card className="border shadow-sm">
+  2327→                    <CardContent className="p-6">
+  2328→                      <div className="flex items-center gap-2 mb-4">
+  2329→                        <ListChecks className="h-5 w-5 text-teal-600 dark:text-teal-400" />
+  2330→                        <h3 className="font-semibold">Compliance Checklist</h3>
+  2331→                        <Badge variant="outline" className="text-xs ml-auto">
+  2332→                          {(analyzeResult.compliance_checklist || []).length} items
+  2333→                        </Badge>
+  2334→                      </div>
+  2335→                      <ul className="space-y-2 max-h-64 overflow-y-auto">
+  2336→                        {(analyzeResult.compliance_checklist || []).map((item, index) => (
+  2337→                          <li key={index} className="flex items-start gap-2 text-sm">
+  2338→                            <span className="text-muted-foreground shrink-0">{item.startsWith('☐') ? '' : '☐'}</span>
+  2339→                            <span>{item.startsWith('☐') ? item.slice(1).trim() : item}</span>
+  2340→                          </li>
+  2341→                        ))}
+  2342→                        {(!analyzeResult.compliance_checklist || analyzeResult.compliance_checklist.length === 0) && (
+  2343→                          <li className="text-sm text-muted-foreground">No checklist items generated.</li>
+  2344→                        )}
+  2345→                      </ul>
+  2346→                    </CardContent>
+  2347→                  </Card>
+  2348→                </div>
+  2349→
+  2350→                {/* AI Analysis Cards for Each Change */}
+  2351→                <div className="space-y-4">
+  2352→                  <div className="flex items-center justify-between">
+  2353→                    <h3 className="font-semibold text-base">Change-by-Change Analysis</h3>
+  2354→                    {dashboardFilter.type !== 'none' && (
+  2355→                      <div className="flex items-center gap-2 text-sm text-teal-600 dark:text-teal-400">
+  2356→                        <Activity className="h-3.5 w-3.5" />
+  2357→                        <span>Filtered by {dashboardFilter.type}: {dashboardFilter.value}</span>
+  2358→                        <button
+  2359→                          onClick={() => setDashboardFilter({ type: 'none', value: '' })}
+  2360→                          className="text-xs hover:underline"
+  2361→                        >
+  2362→                          Clear
+  2363→                        </button>
+  2364→                      </div>
+  2365→                    )}
+  2366→                  </div>
+  2367→                  {(analyzeResult.changes || []).map((analysis, index) => {
+  2368→                    const riskConf = RISK_CONFIG[analysis.risk] || RISK_CONFIG.Medium;
+  2369→                    const urgencyConf = URGENCY_CONFIG[analysis.urgency] || URGENCY_CONFIG['Within 30 days'];
+  2370→                    const RiskIcon = riskConf.icon;
+  2371→                    const UrgencyIcon = urgencyConf.icon;
+  2372→
+  2373→                    return (
+  2374→                      <motion.div
+  2375→                        key={`${analysis.section}-${index}`}
+  2376→                        initial={{ opacity: 0, y: 10 }}
+  2377→                        animate={{ opacity: 1, y: 0 }}
+  2378→                        transition={{ duration: 0.2, delay: Math.min(index * 0.05, 0.5) }}
+  2379→                      >
+  2380→                        <Card className={`border shadow-sm overflow-hidden ${riskConf.border}`}>
+  2381→                          <CardContent className="p-5">
+  2382→                            {/* Section name + badges */}
+  2383→                            <div className="flex items-center justify-between mb-4">
+  2384→                              <h4 className="font-semibold text-base">{analysis.section}</h4>
+  2385→                              <div className="flex items-center gap-2">
+  2386→                                <Badge className={`${urgencyConf.bg} ${urgencyConf.text} border-0 text-xs font-semibold gap-1`}>
+  2387→                                  <UrgencyIcon className="h-3 w-3" />
+  2388→                                  {analysis.urgency}
+  2389→                                </Badge>
+  2390→                                <Badge className={`${riskConf.bg} ${riskConf.text} border-0 text-xs font-semibold gap-1`}>
+  2391→                                  <RiskIcon className="h-3 w-3" />
+  2392→                                  {analysis.risk}
+  2393→                                </Badge>
+  2394→                              </div>
+  2395→                            </div>
+  2396→
+  2397→                            {/* Explanation */}
+  2398→                            <div className="mb-3">
+  2399→                              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">Explanation</p>
+  2400→                              <p className="text-sm leading-relaxed">{analysis.explanation}</p>
+  2401→                            </div>
+  2402→
+  2403→                            {/* Business Impact */}
+  2404→                            <div className="mb-3">
+  2405→                              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">Business Impact</p>
+  2406→                              <p className="text-sm leading-relaxed">{analysis.impact}</p>
+  2407→                            </div>
+  2408→
+  2409→                            {/* Recommended Actions */}
+  2410→                            {analysis.recommended_actions.length > 0 && (
+  2411→                              <div>
+  2412→                                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Recommended Actions</p>
+  2413→                                <div className="flex flex-wrap gap-2">
+  2414→                                  {analysis.recommended_actions.map((action, actionIdx) => (
+  2415→                                    <Badge key={actionIdx} variant="outline" className="text-xs py-1 px-2">
+  2416→                                      {action}
+  2417→                                    </Badge>
+  2418→                                  ))}
+  2419→                                </div>
+  2420→                              </div>
+  2421→                            )}
+  2422→                          </CardContent>
+  2423→                        </Card>
+  2424→                      </motion.div>
+  2425→                    );
+  2426→                  })}
+  2427→                </div>
+  2428→              </motion.section>
+  2429→            )}
+  2430→          </AnimatePresence>
+  2431→
+  2432→          {/* ── How It Works ────────────────────────────────────────────── */}
+  2433→          {!hasResults && !isLoading && !isComparing && !isAnalyzing && (
+  2434→            <section className="px-6 sm:px-12 py-8">
+  2435→              <motion.div
+  2436→                initial={{ opacity: 0, y: 20 }}
+  2437→                animate={{ opacity: 1, y: 0 }}
+  2438→                transition={{ duration: 0.6, delay: 0.5 }}
+  2439→              >
+  2440→                <h2 className="text-xl font-semibold mb-6">How It Works</h2>
+  2441→                <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+  2442→                  {[
+  2443→                    {
+  2444→                      step: '1',
+  2445→                      title: 'Upload PDFs',
+  2446→                      desc: 'Upload the old and new versions of your labour law document.',
+  2447→                      icon: Upload,
+  2448→                    },
+  2449→                    {
+  2450→                      step: '2',
+  2451→                      title: 'Compare & Analyze',
+  2452→                      desc: 'Our engine detects every change, then GLM AI analyzes compliance impact and risk.',
+  2453→                      icon: Brain,
+  2454→                    },
+  2455→                    {
+  2456→                      step: '3',
+  2457→                      title: 'Dashboard & Act',
+  2458→                      desc: 'Explore interactive charts, compliance score, and export analytics as JSON.',
+  2459→                      icon: Activity,
+  2460→                    },
+  2461→                  ].map((item) => (
+  2462→                    <Card key={item.step} className="border bg-card">
+  2463→                      <CardContent className="p-6">
+  2464→                        <div className="flex items-center gap-3 mb-3">
+  2465→                          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-teal-100 dark:bg-teal-900/30 text-teal-700 dark:text-teal-300 font-bold text-sm">
+  2466→                            {item.step}
+  2467→                          </div>
+  2468→                          <h3 className="font-semibold">{item.title}</h3>
+  2469→                        </div>
+  2470→                        <p className="text-sm text-muted-foreground leading-relaxed">
+  2471→                          {item.desc}
+  2472→                        </p>
+  2473→                      </CardContent>
+  2474→                    </Card>
+  2475→                  ))}
+  2476→                </div>
+  2477→              </motion.div>
+  2478→            </section>
+  2479→          )}
+  2480→
+  2481→          {/* Spacer pushes footer to bottom when content is short */}
+  2482→          <div className="flex-1" />
+  2483→
+  2484→          {/* ── Footer ──────────────────────────────────────────────────── */}
+  2485→          <footer className="mt-auto border-t bg-muted/30 px-6 sm:px-12 py-4">
+  2486→            <div className="flex flex-col sm:flex-row items-center justify-between gap-2 text-sm text-muted-foreground">
+  2487→              <div className="flex items-center gap-2">
+  2488→                <Scale className="h-4 w-4" />
+  2489→                <span>AI Labour Law Change Analyzer</span>
+  2490→              </div>
+  2491→              <span>Version {PROJECT_INFO.version}</span>
+  2492→            </div>
+  2493→          </footer>
+  2494→        </main>
+  2495→      </div>
+  2496→    </div>
+  2497→  );
+  2498→}
+  2499→

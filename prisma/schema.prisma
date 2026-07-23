@@ -1,9 +1,6 @@
 // This is your Prisma schema file,
 // learn more about it in the docs: https://pris.ly/d/prisma-schema
 
-// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
-// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
-
 generator client {
   provider = "prisma-client-js"
 }
@@ -12,6 +9,8 @@ datasource db {
   provider = "sqlite"
   url      = env("DATABASE_URL")
 }
+
+// ─── Phase 1-6: Original Models (preserved) ──────────────────────────────────────
 
 model User {
   id        String   @id @default(cuid())
@@ -29,4 +28,91 @@ model Post {
   authorId  String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+// ─── Phase 7: Compliance History, Versioning & Audit Trail ────────────────────────
+
+model Company {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  analyses  ComplianceAnalysis[]
+}
+
+model ComplianceAnalysis {
+  id                    String   @id @default(cuid())
+  version               Int      @default(1)
+  uploadTimestamp       DateTime @default(now())
+  companyName           String
+  oldDocumentName       String
+  newDocumentName       String
+  oldDocumentPages      Int      @default(0)
+  newDocumentPages      Int      @default(0)
+  comparisonSummaryJson String   @default("{}")
+  aiSummary             String   @default("")
+  complianceScore       Int      @default(0)
+  overallRisk           String   @default("Medium")
+  affectedDepartments   String   @default("")
+  checklistJson         String   @default("[]")
+  dashboardMetricsJson  String   @default("{}")
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  company      Company           @relation(fields: [companyName], references: [name], onDelete: Cascade)
+  documents    UploadedDocument[]
+  reports      GeneratedReport[]
+  auditLogs    AuditLog[]
+
+  @@index([companyName])
+  @@index([createdAt])
+  @@index([overallRisk])
+}
+
+model UploadedDocument {
+  id           String   @id @default(cuid())
+  label        String   // "old" or "new"
+  originalName String
+  filePath     String
+  fileSize     Int      @default(0)
+  pageCount    Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  analysis     ComplianceAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  analysisId   String
+}
+
+model GeneratedReport {
+  id           String   @id @default(cuid())
+  reportId     String   @unique
+  format       String   // "pdf", "docx", "both"
+  filename     String
+  filePath     String
+  fileSize     Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  analysis     ComplianceAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  analysisId   String
+
+  @@index([analysisId])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  timestamp   DateTime @default(now())
+  event       String   // "Analysis Created", "Report Generated", "Report Downloaded", "Report Deleted"
+  user        String   @default("system")
+  details     String   @default("")
+  createdAt   DateTime @default(now())
+
+  analysis    ComplianceAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  analysisId  String
+
+  @@index([event])
+  @@index([timestamp])
+  @@index([analysisId])
 }
